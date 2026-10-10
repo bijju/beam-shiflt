@@ -213,6 +213,7 @@ func _set_hidden_state() -> void:
 	_panel.scale = Vector2.ONE * 0.94
 	for i in _stars.size():
 		var star := _stars[i]
+		star.pivot_offset = star.size * 0.5
 		star.rotation = 0.0
 		star.scale = Vector2.ONE * 0.1 if i < _earned else Vector2.ONE
 		if i < _earned:
@@ -292,6 +293,7 @@ func _star_slot_center(i: int) -> Vector2:
 func _reveal_star(i: int) -> void:
 	AudioManager.play_star_appear(1.0 + 0.12 * i)
 	var star := _stars[i]
+	star.pivot_offset = star.size * 0.5
 	star.rotation_degrees = -7.0
 	star.modulate = BRIGHT_PULSE
 	star.modulate.a = 0.0
@@ -300,7 +302,7 @@ func _reveal_star(i: int) -> void:
 	tw.tween_property(star, "scale", Vector2.ONE * 1.22, 0.15).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(star, "rotation_degrees", 4.0, 0.15).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(star, "modulate:a", 1.0, 0.08)
-	tw.chain().set_parallel(true)
+	tw.chain()
 	tw.tween_property(star, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(star, "rotation_degrees", 0.0, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(star, "modulate", Color.WHITE, 0.22)

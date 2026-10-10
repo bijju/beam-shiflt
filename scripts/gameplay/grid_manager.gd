@@ -132,6 +132,7 @@ var _fusion_nodes: Dictionary = {} # Vector2i -> FusionTile (Fusion Phase 1)
 var _selector_nodes: Dictionary = {} # Vector2i -> SplitterSelectorTile (Selector Phase S1)
 var _phase_nodes: Dictionary = {} # Vector2i -> PhaseShifterTile (Phase Shifter Stage A)
 var _filter_positions: Dictionary = {} # Vector2i -> true (audio only - see _play_beam_interaction_audio())
+var _blocker_positions: Dictionary = {} # Vector2i -> true (VFX only)
 
 var cell_size: float = 64.0
 var grid_origin: Vector2 = Vector2.ZERO
@@ -168,7 +169,12 @@ var _highlight_position: Vector2i = Vector2i(-1, -1)
 ## HintManager via show_hint_cell()/clear_hint_cell(); never touches the tutorial highlight/dim.
 var _hint_node: TutorialHighlight
 var _hint_position: Vector2i = Vector2i(-1, -1)
+## Animated arrow above the hinted cell; shown/hidden strictly together with _hint_node.
+var _hint_arrow: HintArrow
 var _beam_line_pool: Array = [] # reused Line2D pairs, {glow, core}
+var _rotation_fx: Dictionary = {} # VFX-5: grid cell -> its single RotationFeedbackFX
+var _celebration: BoardCelebrationFX # VFX-4: at most one live completion celebration
+var _beam_flow: BeamFlowFX # VFX-3: one node animating flow dashes along every beam segment
 
 
 func _ready() -> void:
@@ -189,6 +195,10 @@ func _ready() -> void:
 	_beams_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_beams_root.name = "Beams"
 	add_child(_beams_root)
+
+	_beam_flow = BeamFlowFX.new()
+	_beam_flow.name = "BeamFlow"
+	add_child(_beam_flow)
 
 	_impact_root = Control.new()
 	_impact_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -211,6 +221,9 @@ func _ready() -> void:
 	_hint_node.visible = false
 	add_child(_hint_node)
 
+	_hint_arrow = HintArrow.new()
+	add_child(_hint_arrow)
+
 
 func load_level(data: LevelData) -> void:
 	level_data = data
@@ -219,6 +232,9 @@ func load_level(data: LevelData) -> void:
 	interaction_restricted_to = null
 	clear_highlight()
 	clear_hint_cell()
+	_clear_impact_fx()
+	_clear_celebration()
+	_clear_rotation_feedback()
 	last_tap_cell = Vector2i(-1, -1)
 	last_tap_accepted = false
 	last_tap_rejection_reason = ""
@@ -237,6 +253,7 @@ func load_level(data: LevelData) -> void:
 	_selector_nodes.clear()
 	_phase_nodes.clear()
 	_filter_positions.clear()
+	_blocker_positions.clear()
 	_last_result = {}
 
 	for child in _tiles_root.get_children():
@@ -299,6 +316,7 @@ func load_level(data: LevelData) -> void:
 				var node: BlockerTile = BLOCKER_SCENE.instantiate()
 				node.grid_position = tile.position
 				_tiles_root.add_child(node)
+				_blocker_positions[tile.position] = true
 
 			GridTypes.TileType.FILTER:
 				var node: FilterTile = FILTER_SCENE.instantiate()
@@ -518,6 +536,8 @@ func _recalculate_layout() -> void:
 	# In-flight impact bursts were positioned for the old layout; they're
 	# ~0.3 s cosmetics, so dropping them is simpler than re-positioning.
 	_clear_impact_fx()
+	_clear_celebration()
+	_clear_rotation_feedback()
 	_redraw_beams()
 	_position_highlight()
 	_position_hint()
@@ -569,6 +589,7 @@ func _on_orientable_tile_clicked(grid_position: Vector2i) -> void:
 	# is the correct call site instead of the tile's own _gui_input
 	# (which fires on every tap of a rotatable tile, accepted or not).
 	AudioManager.play_mirror_rotate()
+	_spawn_rotation_feedback(grid_position)
 
 	move_made.emit()
 	_simulate_and_draw(true)
@@ -750,7 +771,9 @@ func _simulate_and_draw(play_impacts: bool = false) -> void:
 	_redraw_beams()
 	if play_impacts:
 		_spawn_mirror_impacts()
-		_spawn_era2_activation_fx(activated_receiver_positions)
+		_spawn_era2_activation_fx(activated_receiver_positions, previous_receivers)
+		_spawn_tile_impacts(previous_targets)
+		_spawn_activation_pulses(previous_switches, previous_gates, previous_receivers, previous_fusions)
 		_play_state_transition_audio(previous_targets, previous_switches, previous_hazards, previous_gates, previous_receivers, previous_remote_emitters, previous_fusions)
 		_play_beam_interaction_audio()
 	simulation_updated.emit()
@@ -760,6 +783,7 @@ func _simulate_and_draw(play_impacts: bool = false) -> void:
 		level_solved.emit()
 		if play_impacts:
 			AudioManager.play_puzzle_solved()
+			_spawn_celebration(previous_targets)
 
 
 ## Audio-only (see AUDIO_SYSTEM.md "Transition-state detection"): plays a
@@ -873,7 +897,10 @@ func _redraw_beams() -> void:
 		pair["core"].queue_free()
 	_beam_line_pool.clear()
 
+	var flow_paths: Array = []
 	if _last_result.is_empty():
+		if _beam_flow != null:
+			_beam_flow.clear()
 		return
 
 	for beam in _last_result["beams"]:
@@ -881,6 +908,7 @@ func _redraw_beams() -> void:
 		for segment in beam["segments"]:
 			if segment.size() < 2:
 				continue
+			var flow_points := PackedVector2Array()
 			var glow := Line2D.new()
 			glow.width = BEAM_GLOW_WIDTH
 			glow.default_color = Color(render_color.r, render_color.g, render_color.b, BEAM_GLOW_ALPHA)
@@ -900,10 +928,15 @@ func _redraw_beams() -> void:
 				var pixel: Vector2 = grid_origin + (Vector2(grid_point.x, grid_point.y) + Vector2(0.5, 0.5)) * cell_size
 				glow.add_point(pixel)
 				core.add_point(pixel)
+				flow_points.append(pixel)
 
 			_beams_root.add_child(glow)
 			_beams_root.add_child(core)
 			_beam_line_pool.append({"glow": glow, "core": core})
+			flow_paths.append({"points": flow_points, "color": render_color})
+
+	if _beam_flow != null:
+		_beam_flow.set_paths(flow_paths, cell_size)
 
 
 ## Spawns one short LaserMirrorImpactFX per actual mirror reflection in the
@@ -915,7 +948,7 @@ func _redraw_beams() -> void:
 ## Presentation only: reads _last_result, never writes gameplay state.
 func _spawn_mirror_impacts() -> void:
 	_clear_impact_fx()
-	if _last_result.is_empty() or cell_size < IMPACT_FX_MIN_CELL_SIZE:
+	if _last_result.is_empty() or cell_size < IMPACT_FX_MIN_CELL_SIZE or not VfxSettings.enabled():
 		return
 
 	var spawned: Dictionary = {} # de-dupes an identical reflection reached twice in one evaluation
@@ -938,7 +971,7 @@ func _spawn_mirror_impacts() -> void:
 				if spawned.has(key):
 					continue
 				spawned[key] = true
-				if _impact_root.get_child_count() >= IMPACT_FX_MAX_COUNT:
+				if _impact_root.get_child_count() >= _impact_fx_cap():
 					return
 
 				var fx: LaserMirrorImpactFX = MIRROR_IMPACT_FX_SCENE.instantiate()
@@ -960,8 +993,8 @@ func _spawn_mirror_impacts() -> void:
 ## LaserSystem only ever appends a segment point for its REFLECTIVE hits
 ## (see laser_system.gd), so this position-in-a-segment check already
 ## excludes pass-through cells without any extra logic.
-func _spawn_era2_activation_fx(activated_receiver_positions: Array) -> void:
-	if _last_result.is_empty() or cell_size < IMPACT_FX_MIN_CELL_SIZE:
+func _spawn_era2_activation_fx(activated_receiver_positions: Array, previous_receivers: Dictionary = {}) -> void:
+	if _last_result.is_empty() or cell_size < IMPACT_FX_MIN_CELL_SIZE or not VfxSettings.enabled():
 		return
 
 	var spawned: Dictionary = {}
@@ -975,6 +1008,9 @@ func _spawn_era2_activation_fx(activated_receiver_positions: Array) -> void:
 					_try_spawn_era2_fx(spawned, pos, Era2ActivationFX.Kind.ONE_WAY_REFLECTOR, GridTypes.BeamColor.WHITE)
 
 	for pos in activated_receiver_positions:
+		# A receiver that JUST activated gets the VFX-2 pulse instead (one effect, not two).
+		if not previous_receivers.get(pos, true):
+			continue
 		_try_spawn_era2_fx(spawned, pos, Era2ActivationFX.Kind.RECEIVER, GridTypes.BeamColor.WHITE)
 
 	for pos in _remote_emitter_nodes:
@@ -988,7 +1024,7 @@ func _try_spawn_era2_fx(spawned: Dictionary, pos: Vector2i, kind: Era2Activation
 	if spawned.has(key):
 		return
 	spawned[key] = true
-	if _impact_root.get_child_count() >= IMPACT_FX_MAX_COUNT:
+	if _impact_root.get_child_count() >= _impact_fx_cap():
 		return
 
 	var fx: Era2ActivationFX = ERA2_ACTIVATION_FX_SCENE.instantiate()
@@ -997,6 +1033,152 @@ func _try_spawn_era2_fx(spawned: Dictionary, pos: Vector2i, kind: Era2Activation
 	fx.beam_color = color
 	fx.position = grid_origin + (Vector2(pos.x, pos.y) + Vector2(0.5, 0.5)) * cell_size
 	_impact_root.add_child(fx)
+
+
+func _impact_fx_cap() -> int:
+	return maxi(1, roundi(IMPACT_FX_MAX_COUNT * VfxSettings.density()))
+
+
+## VFX-1: splitter flash, blocker impact and target-activation sparkle, read
+## from the ALREADY-computed _last_result (player taps only; shares
+## _impact_root and its cap with the mirror/Era 2 bursts, which was already
+## cleared by _spawn_mirror_impacts() this evaluation). A target sparkles only
+## on its inactive -> active transition, so a repeat render never re-fires it.
+func _spawn_tile_impacts(previous_targets: Dictionary) -> void:
+	if _last_result.is_empty() or cell_size < IMPACT_FX_MIN_CELL_SIZE or not VfxSettings.enabled():
+		return
+
+	var spawned: Dictionary = {}
+	for beam in _last_result["beams"]:
+		var color: int = beam["color"]
+		for segment in beam["segments"]:
+			for i in range(1, segment.size()):
+				var pos: Vector2i = segment[i]
+				var incoming := Vector2((pos - segment[i - 1]).sign())
+				if _blocker_positions.has(pos):
+					if i == segment.size() - 1:
+						_try_spawn_tile_fx(spawned, pos, TileImpactFX.Kind.BLOCKER, color, [incoming], "%s" % incoming)
+				elif _orientable_nodes.get(pos) is SplitterTile:
+					var orientation: int = tile_orientations.get(pos, GridTypes.MirrorOrientation.SLASH)
+					var branch := Vector2(GridTypes.direction_vector(GridTypes.reflect(_direction_of(incoming), orientation)))
+					_try_spawn_tile_fx(spawned, pos, TileImpactFX.Kind.SPLITTER, color, [incoming, branch], "")
+
+	for pos in _target_nodes:
+		if _target_nodes[pos].activated and not previous_targets.get(pos, false):
+			_try_spawn_tile_fx(spawned, pos, TileImpactFX.Kind.TARGET, _target_nodes[pos].required_color, [], "")
+
+
+## VFX-2: one soft ring + glow pulse per genuine INACTIVE -> ACTIVE transition
+## of a Switch, Gate (closed -> open), Fusion Node or Beam Receiver, from the
+## node states _simulate_and_draw() snapshotted before overwriting them (same
+## detection as the audio). Targets keep their VFX-1 effect, which draws the
+## same ring plus sparkles. Player taps only; shares _impact_root and its cap.
+func _spawn_activation_pulses(previous_switches: Dictionary, previous_gates: Dictionary, previous_receivers: Dictionary, previous_fusions: Dictionary) -> void:
+	if cell_size < IMPACT_FX_MIN_CELL_SIZE or not VfxSettings.enabled():
+		return
+	var spawned: Dictionary = {}
+	for pos in _switch_nodes:
+		if _switch_nodes[pos].activated and not previous_switches.get(pos, false):
+			_try_spawn_tile_fx(spawned, pos, TileImpactFX.Kind.PULSE, GridTypes.BeamColor.WHITE, [], "")
+	for pos in _gate_nodes:
+		if _gate_nodes[pos].is_open and not previous_gates.get(pos, false):
+			_try_spawn_tile_fx(spawned, pos, TileImpactFX.Kind.PULSE, GridTypes.BeamColor.WHITE, [], "")
+	for pos in _receiver_nodes:
+		if _receiver_nodes[pos].active and not previous_receivers.get(pos, false):
+			_try_spawn_tile_fx(spawned, pos, TileImpactFX.Kind.PULSE, GridTypes.BeamColor.WHITE, [], "")
+	for pos in _fusion_nodes:
+		var fnode: FusionTile = _fusion_nodes[pos]
+		if fnode.active and not previous_fusions.get(pos, false):
+			var c: int = fnode.fused_color if fnode.fused_color >= 0 else GridTypes.BeamColor.WHITE
+			_try_spawn_tile_fx(spawned, pos, TileImpactFX.Kind.PULSE, c, [], "")
+
+
+func _direction_of(v: Vector2) -> int:
+	for d in [GridTypes.Direction.UP, GridTypes.Direction.RIGHT, GridTypes.Direction.DOWN, GridTypes.Direction.LEFT]:
+		if Vector2(GridTypes.direction_vector(d)) == v:
+			return d
+	return GridTypes.Direction.UP
+
+
+func _try_spawn_tile_fx(spawned: Dictionary, pos: Vector2i, kind: TileImpactFX.Kind, color: int, dirs: Array, key_extra: String) -> void:
+	var key := "%d,%d|%d|%s" % [pos.x, pos.y, kind, key_extra]
+	if spawned.has(key) or _impact_root.get_child_count() >= _impact_fx_cap():
+		return
+	spawned[key] = true
+	var fx := TileImpactFX.new()
+	fx.cell_size = cell_size
+	fx.kind = kind
+	fx.beam_color = color as GridTypes.BeamColor
+	for d in dirs:
+		fx.directions.append(d)
+	fx.position = grid_origin + (Vector2(pos.x, pos.y) + Vector2(0.5, 0.5)) * cell_size
+	_impact_root.add_child(fx)
+
+
+## VFX-5: glow + snap overlay on the tapped cell. Called only after the tap was
+## accepted and the orientation committed; the tile node itself is never animated.
+## One overlay per cell (a repeat tap restarts it), freed with the board on reload.
+func _spawn_rotation_feedback(pos: Vector2i) -> void:
+	if cell_size < IMPACT_FX_MIN_CELL_SIZE or not VfxSettings.enabled():
+		return
+	var fx: RotationFeedbackFX = _rotation_fx.get(pos)
+	if fx == null or not is_instance_valid(fx) or fx.is_queued_for_deletion():
+		fx = RotationFeedbackFX.new()
+		fx.name = "RotationFX"
+		fx.cell_size = cell_size
+		fx.position = grid_origin + (Vector2(pos.x, pos.y) + Vector2(0.5, 0.5)) * cell_size
+		fx.tree_exited.connect(_on_rotation_fx_exited.bind(pos, fx))
+		_rotation_fx[pos] = fx
+		add_child(fx)
+	fx.play()
+
+
+func _on_rotation_fx_exited(pos: Vector2i, fx: RotationFeedbackFX) -> void:
+	if _rotation_fx.get(pos) == fx:
+		_rotation_fx.erase(pos)
+
+
+func _clear_rotation_feedback() -> void:
+	for fx in _rotation_fx.values():
+		if is_instance_valid(fx):
+			if fx.get_parent() != null:
+				fx.get_parent().remove_child(fx)
+			fx.free()
+	_rotation_fx.clear()
+
+
+## VFX-4: one board-wide completion celebration, only on the accepted tap that solved
+## the puzzle (is_solved flips exactly once per load, so it cannot repeat). Reads the
+## ALREADY-computed _last_result; a Target whose VFX-2 effect fired on this same tap
+## has its halo delayed until that effect ends so the two never overlap.
+func _spawn_celebration(previous_targets: Dictionary) -> void:
+	_clear_celebration()
+	if _last_result.is_empty() or cell_size < IMPACT_FX_MIN_CELL_SIZE or not VfxSettings.enabled() or level_data == null:
+		return
+	var fx := BoardCelebrationFX.new()
+	fx.name = "CelebrationFX"
+	fx.cell_size = cell_size
+	fx.board_size = Vector2(level_data.grid_width, level_data.grid_height) * cell_size
+	fx.position = grid_origin
+	for pos in _last_result["activated_targets"]:
+		if not _target_nodes.has(pos):
+			continue
+		var just_fired: bool = not previous_targets.get(pos, false)
+		fx.targets.append({
+			"pos": (Vector2(pos.x, pos.y) + Vector2(0.5, 0.5)) * cell_size,
+			"color": GridTypes.beam_color_to_render_color(_target_nodes[pos].required_color),
+			"delay": BoardCelebrationFX.TARGET_FX_DURATION if just_fired else 0.15,
+		})
+	_celebration = fx
+	add_child(fx)
+
+
+func _clear_celebration() -> void:
+	if _celebration != null and is_instance_valid(_celebration):
+		if _celebration.get_parent() != null:
+			_celebration.get_parent().remove_child(_celebration)
+		_celebration.free()
+	_celebration = null
 
 
 ## Immediate free (not queue_free) so a fast tap sequence can never leave
@@ -1020,6 +1202,8 @@ func clear_hint_cell() -> void:
 	_hint_position = Vector2i(-1, -1)
 	if _hint_node != null:
 		_hint_node.visible = false
+	if _hint_arrow != null:
+		_hint_arrow.hide_arrow()
 
 
 func get_hint_cell() -> Vector2i:
@@ -1030,7 +1214,14 @@ func _position_hint() -> void:
 	if _hint_node == null or not _hint_node.visible:
 		return
 	_hint_node.cell_size = cell_size
-	_hint_node.position = grid_origin + Vector2(_hint_position.x, _hint_position.y) * cell_size - Vector2(TutorialHighlight.FOCUS_PADDING, TutorialHighlight.FOCUS_PADDING)
+	var cell_origin := grid_origin + Vector2(_hint_position.x, _hint_position.y) * cell_size
+	_hint_node.position = cell_origin - Vector2(TutorialHighlight.FOCUS_PADDING, TutorialHighlight.FOCUS_PADDING)
+	_hint_arrow.place(cell_origin + Vector2(cell_size * 0.5, 0.0), cell_size, TutorialHighlight.FOCUS_PADDING, 0.0)
+
+
+## Dev/test view of the hint arrow (null before _ready).
+func get_hint_arrow() -> HintArrow:
+	return _hint_arrow
 
 
 ## Read-only view of the last simulation (HintManager ranks candidates by the beams).

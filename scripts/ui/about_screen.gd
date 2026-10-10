@@ -42,7 +42,7 @@ func _ready() -> void:
 	var version := Label.new()
 	version.text = "v%s" % ProjectSettings.get_setting("application/config/version", "1.0.0")
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	version.add_theme_font_size_override("font_size", 28)
+	version.add_theme_font_size_override("font_size", 34)
 	version.add_theme_color_override("font_color", COLOR_ROLE)
 	version.add_theme_color_override("font_outline_color", Color(0.01, 0.04, 0.1, 0.9))
 	version.add_theme_constant_override("outline_size", 6)
@@ -59,9 +59,9 @@ func _credit_groups(groups: Array) -> Array[Control]:
 	for group: Dictionary in groups:
 		var box := VBoxContainer.new()
 		box.add_theme_constant_override("separation", 6)
-		box.add_child(_label(str(group["role"]).to_upper(), 30, COLOR_ROLE))
+		box.add_child(_label(str(group["role"]).to_upper(), 36, COLOR_ROLE))
 		for n in group["names"]:
-			box.add_child(_label(n, 46, COLOR_NAME))
+			box.add_child(_label(n, 54, COLOR_NAME))
 		out.append(box)
 	return out
 
@@ -72,7 +72,7 @@ func _build_panel(heading: String, groups: Array[Control]) -> PanelContainer:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 28)
 	panel.add_child(box)
-	box.add_child(_label(heading, 50, COLOR_HEADING))
+	box.add_child(_label(heading, 54, COLOR_HEADING))
 	var rule := ColorRect.new()
 	rule.color = Color(0.28, 0.72, 0.95, 0.45)
 	rule.custom_minimum_size = Vector2(0, 2)

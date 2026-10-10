@@ -19,6 +19,10 @@ var _rewarded: RewardedAd
 var _interstitial: InterstitialAd
 var _loading_rewarded := false
 var _loading_interstitial := false
+## Loads the caller abandoned whose SDK callbacks may still arrive: a late failure is
+## swallowed (it must not clear the flag of the NEW request), a late success is kept.
+var _stale_rewarded := 0
+var _stale_interstitial := 0
 var _sdk_started := false
 var _consent_known := false
 var _consent_form: ConsentForm
@@ -26,7 +30,33 @@ var _privacy_done: Callable = Callable()
 var _released := false
 
 
+## Native singletons the SDK cannot start without. The plugin's GDScript wrappers are null-safe,
+## so a missing one makes every call a SILENT no-op (no ad, no error, `initialized` never fires) -
+## on iOS that is the plausible shape of "ads never worked" and nothing else would say so.
+const REQUIRED_SINGLETONS := ["PoingGodotAdMob"]
+const OPTIONAL_SINGLETONS := [
+	"PoingGodotAdMobRewardedAd",
+	"PoingGodotAdMobInterstitialAd",
+	"PoingGodotAdMobUserMessagingPlatform",
+	"PoingGodotAdMobConsentInformation",
+]
+
+
+## Names from `names` that `has_singleton` (a Callable(String) -> bool) does not know. Injectable so tests
+## can simulate a build whose native plugin did not register.
+static func missing_singletons(names: Array, has_singleton: Callable = Callable()) -> PackedStringArray:
+	var out := PackedStringArray()
+	for n in names:
+		var present: bool = has_singleton.call(n) if has_singleton.is_valid() else Engine.has_singleton(n)
+		if not present:
+			out.append(n)
+	return out
+
+
 func initialize() -> void:
+	if not _preflight():
+		initialized.emit(false)
+		return
 	var params := ConsentRequestParameters.new()
 	params.tag_for_under_age_of_consent = AdConfig.CHILD_DIRECTED
 	UserMessagingPlatform.consent_information.update(params, _on_consent_updated, _on_consent_update_failed)
@@ -35,20 +65,41 @@ func initialize() -> void:
 		tree.create_timer(AdConfig.CONSENT_TIMEOUT_SECONDS, true, false, true).timeout.connect(_on_consent_timeout)
 
 
+## False when the native AdMob plugin is absent from this build (ads cannot work; logged loudly).
+func _preflight() -> bool:
+	var missing := missing_singletons(REQUIRED_SINGLETONS)
+	if not missing.is_empty():
+		push_error("[Ads] AdMob native plugin missing from this %s build (%s): ads are OFF." % [AdConfig.platform(), ", ".join(missing)])
+		return false
+	var optional := missing_singletons(OPTIONAL_SINGLETONS)
+	if not optional.is_empty():
+		push_warning("[Ads] AdMob optional singletons missing: %s" % ", ".join(optional))
+	print("[Ads] AdMob plugin present on %s (child-directed=%s, test ids=%s)" % [AdConfig.platform(), str(AdConfig.CHILD_DIRECTED), str(AdConfig.USE_TEST_IDS)])
+	return true
+
+
+## "domain/code: message" - the SDK code is what tells "no fill" from "bad unit id" from "network".
+static func describe_error(domain: String, code: int, message: String) -> String:
+	return "%s/%d: %s" % [domain, code, message]
+
+
 func _on_consent_updated() -> void:
 	_consent_known = true
+	print("[Ads] consent info updated: status=%d form_available=%s" % [UserMessagingPlatform.consent_information.get_consent_status(), str(UserMessagingPlatform.consent_information.get_is_consent_form_available())])
 	if UserMessagingPlatform.consent_information.get_is_consent_form_available():
 		UserMessagingPlatform.load_consent_form(_on_form_loaded, _on_form_failed)
 	else:
 		_init_sdk()
 
 
-func _on_consent_update_failed(_error: FormError) -> void:
+func _on_consent_update_failed(error: FormError) -> void:
+	print("[Ads] consent info update FAILED: ", error.message if error != null else "(no error)")
 	_init_sdk() # _init_sdk() still refuses when consent is known to be REQUIRED
 
 
 func _on_consent_timeout() -> void:
 	if not _consent_known:
+		print("[Ads] consent callback never arrived (%ds): starting the SDK anyway" % int(AdConfig.CONSENT_TIMEOUT_SECONDS))
 		_init_sdk()
 
 
@@ -73,6 +124,7 @@ func _init_sdk() -> void:
 	if _sdk_started or _released:
 		return
 	if UserMessagingPlatform.consent_information.get_consent_status() == ConsentInformation.ConsentStatus.REQUIRED:
+		push_warning("[Ads] consent status is REQUIRED and unanswered: SDK NOT started, ads are OFF this session")
 		initialized.emit(false) # consent still required (form dismissed unanswered): no ads
 		return
 	_sdk_started = true
@@ -90,7 +142,9 @@ func _init_sdk() -> void:
 	MobileAds.initialize(listener)
 
 
-func _on_initialization_complete(_status: InitializationStatus) -> void:
+func _on_initialization_complete(status: InitializationStatus) -> void:
+	if status != null:
+		print("[Ads] AdMob initialisation complete: adapters=", status.adapter_status_map.keys())
 	initialized.emit(true)
 
 
@@ -107,7 +161,11 @@ func load_rewarded() -> void:
 
 
 func _on_rewarded_loaded(ad: RewardedAd) -> void:
+	_stale_rewarded = maxi(_stale_rewarded - 1, 0) if not _loading_rewarded else _stale_rewarded
 	_loading_rewarded = false
+	if _rewarded != null or _released:
+		ad.destroy() # duplicate/late success: keep the ad we already hold
+		return
 	_rewarded = ad
 	var fs := FullScreenContentCallback.new()
 	fs.on_ad_showed_full_screen_content = _on_rewarded_showed
@@ -118,8 +176,12 @@ func _on_rewarded_loaded(ad: RewardedAd) -> void:
 
 
 func _on_rewarded_failed_to_load(e: LoadAdError) -> void:
+	if _stale_rewarded > 0:
+		_stale_rewarded -= 1
+		print("[Ads] stale rewarded load failure ignored: ", e.message)
+		return
 	_loading_rewarded = false
-	rewarded_load_failed.emit(e.message)
+	rewarded_load_failed.emit(describe_error(e.domain, e.code, e.message))
 
 
 func _on_rewarded_showed() -> void:
@@ -172,7 +234,11 @@ func load_interstitial() -> void:
 
 
 func _on_interstitial_loaded(ad: InterstitialAd) -> void:
+	_stale_interstitial = maxi(_stale_interstitial - 1, 0) if not _loading_interstitial else _stale_interstitial
 	_loading_interstitial = false
+	if _interstitial != null or _released:
+		ad.destroy()
+		return
 	_interstitial = ad
 	var fs := FullScreenContentCallback.new()
 	fs.on_ad_showed_full_screen_content = _on_interstitial_showed
@@ -183,8 +249,12 @@ func _on_interstitial_loaded(ad: InterstitialAd) -> void:
 
 
 func _on_interstitial_failed_to_load(e: LoadAdError) -> void:
+	if _stale_interstitial > 0:
+		_stale_interstitial -= 1
+		print("[Ads] stale interstitial load failure ignored: ", e.message)
+		return
 	_loading_interstitial = false
-	interstitial_load_failed.emit(e.message)
+	interstitial_load_failed.emit(describe_error(e.domain, e.code, e.message))
 
 
 func _on_interstitial_showed() -> void:
@@ -221,6 +291,15 @@ func _destroy_interstitial() -> void:
 ## Drops a loaded interstitial (the player bought No Forced Ads).
 func discard_interstitial() -> void:
 	_destroy_interstitial()
+
+
+func abandon_load(kind: String) -> void:
+	if kind == "rewarded" and _loading_rewarded:
+		_loading_rewarded = false
+		_stale_rewarded = mini(_stale_rewarded + 1, 3)
+	elif kind == "interstitial" and _loading_interstitial:
+		_loading_interstitial = false
+		_stale_interstitial = mini(_stale_interstitial + 1, 3)
 
 
 # --- Privacy options (UMP) ----------------------------------------------------------------

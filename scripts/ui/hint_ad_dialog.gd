@@ -8,10 +8,21 @@ extends Control
 signal confirmed
 signal cancelled
 
-## Copy defaults to the rewarded-Hint disclosure; the repeated-Reset disclosure and the
-## "ad not available" notice (info_only: a single OK button that emits `cancelled`) reuse it.
-var title_text := "GET A HINT?"
-var body_text := "Watch a short ad to reveal a hint."
+## Copy defaults to the rewarded-Hint disclosure; the repeated-Reset disclosure (RESET_TITLE/RESET_BODY) and
+## the "ad not available" notice (info_only: a single OK button that emits `cancelled`) reuse it.
+## The two decision buttons (WATCH AD / CANCEL) are baked-label art; only the info notice's OK is drawn text.
+const HINT_TITLE := "GET A HINT?"
+const HINT_BODY := "Watch a short ad to reveal the next move?"
+const RESET_TITLE := "RESET LEVEL?"
+const RESET_BODY := "Watch a short ad to reset this level?"
+const WATCH_ART := preload("res://assets/ui/ad_confirmation/bs_btn_watch_ad.png")
+const CANCEL_ART := preload("res://assets/ui/ad_confirmation/bs_btn_ad_cancel.png")
+## Alpha-visible bounds of each PNG (normalized, alpha > 16).
+const WATCH_RECT := Rect2(0.0525, 0.0677, 0.8936, 0.8909)
+const CANCEL_RECT := Rect2(0.0401, 0.0401, 0.9176, 0.9254)
+const DECISION_WIDTH := 400.0
+var title_text := HINT_TITLE
+var body_text := HINT_BODY
 var info_only := false
 const ACTION_ART := preload("res://assets/ui/dialogs/bs_btn_dialog_action.png")
 ## Alpha-visible bounds of the PNG (normalized); the transparent glow padding is not part of the button.
@@ -59,17 +70,35 @@ func _ready() -> void:
 	row.add_theme_constant_override("separation", 20)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(row)
-	_cancel_button = _make_button("OK" if info_only else "CANCEL", false, _cancel)
+	if info_only:
+		_cancel_button = _make_button("OK", true, _cancel)
+		_cancel_button.name = "CancelButton"
+		row.add_child(_cancel_button)
+		BeamButtonGlow.attach(_cancel_button)
+		_cancel_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		return
+	_cancel_button = _make_decision_button("CANCEL", CANCEL_ART, CANCEL_RECT, Color(0.86, 0.9, 0.96, 1.0), _cancel)
 	_cancel_button.name = "CancelButton"
 	row.add_child(_cancel_button)
 	BeamButtonGlow.attach(_cancel_button)
-	if info_only:
-		_cancel_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		return
-	_watch_button = _make_button("WATCH AD", true, _confirm)
+	_watch_button = _make_decision_button("WATCH AD", WATCH_ART, WATCH_RECT, Color.WHITE, _confirm)
 	_watch_button.name = "WatchAdButton"
 	row.add_child(_watch_button)
 	BeamButtonGlow.attach(_watch_button)
+
+
+## Baked-label art button (no drawn text, so nothing doubles the art); `action` is its accessible name.
+func _make_decision_button(action: String, tex: Texture2D, rect: Rect2, tint: Color, handler: Callable) -> SettingsArtButton:
+	var b := SettingsArtButton.new()
+	b.art = tex
+	b.content_rect = rect
+	b.display_width = DECISION_WIDTH
+	b.base_modulate = tint
+	b.accessibility_name = action
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.pressed.connect(handler)
+	b.min_height = UIConstants.MIN_TOUCH_TARGET
+	return b
 
 
 ## Art-backed action button: one texture for every action, WATCH AD (primary) at full brightness, CANCEL/OK dimmer.

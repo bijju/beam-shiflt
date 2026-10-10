@@ -1,7 +1,7 @@
 extends Node
 ## App Store half of the store: godot-store-kit 1.5 (StoreKit 2, SwiftGodot, needs iOS 17),
 ## driven by class name through ClassDB so this compiles on every platform; the extension
-## exists only in the iOS build (CI copies it from third_party/godot_store_kit/).
+## exists only in the iOS build (the ios-appstore CI job downloads the pinned v1.5.0 release into addons/godot_store_kit).
 ## Same signals/methods as play_billing_backend.gd. Every plugin signal is connected
 ## CONNECT_DEFERRED: SwiftGodot emits from Swift Tasks off the main thread, where
 ## add_child() is refused and UI rebuilt from the callback comes up empty.
@@ -10,9 +10,15 @@ const PLUGIN_CLASS := "GodotStoreKit"
 const STATUS_OK := 0
 const STATUS_PENDING := 2
 const STATUS_CANCELLED := 3
-## The plugin only reports entitlements it found, never an empty list, so "owns nothing"
-## after a restore has to be concluded by the clock.
-const RESTORE_SETTLE_SECONDS := 3.0
+## Plugin source (v1.5.0 updateProductStatus): purchased_transactions is emitted only when
+## Transaction.currentEntitlements yielded at least one verified, non-revoked item. "Owns
+## nothing", "still loading" and "refunded" are therefore indistinguishable, and silence is
+## NEVER evidence of non-ownership: it is reported as an unconfirmed (non-authoritative) answer
+## and the previously verified entitlement is kept. Only an explicit revoked_transactions item can revoke.
+const RESTORE_SETTLE_SECONDS := 8.0
+## AppStore.sync() can wait on an Apple ID prompt or the network; past this the restore is
+## reported as failed (entitlement untouched) so the UI never stays busy forever.
+const RESTORE_TIMEOUT_SECONDS := 45.0
 
 signal state_changed
 signal ownership_known(owned_ids: PackedStringArray, authoritative: bool)
@@ -23,7 +29,11 @@ var _kit: Object = null
 var _prices := {}
 var _owned := PackedStringArray()
 var _purchasing := ""
-var _restore_heard := false
+## Instance copies so tests can shorten the clocks.
+var restore_settle_seconds := RESTORE_SETTLE_SECONDS
+var restore_timeout_seconds := RESTORE_TIMEOUT_SECONDS
+var _restore_active := false
+var _restore_token := 0
 
 
 func is_available() -> bool:
@@ -58,7 +68,41 @@ func restore() -> void:
 		purchase_failed.emit("unavailable")
 		_start()
 		return
+	if _restore_active:
+		return
+	_restore_active = true
+	_restore_token += 1
+	_restore_watchdog(_restore_token)
 	_kit.call("restorePurchases")
+
+
+func _restore_watchdog(token: int) -> void:
+	await get_tree().create_timer(restore_timeout_seconds, true, false, true).timeout
+	if token == _restore_token and _restore_active:
+		_restore_active = false
+		purchase_failed.emit("restore_failed")
+
+
+## Signal wiring in one place so a replaced plugin instance can be detached: its late callbacks
+## must not reach the new session (the Swift listener task outlives the GDScript reference).
+func _handlers() -> Dictionary:
+	return {
+		"purchased_transactions": _on_purchased_transactions,
+		"revoked_transactions": _on_revoked_transactions,
+		"purchase_complete": _on_purchase_complete,
+		"get_products_complete": _on_products,
+		"restore_purchases_complete": _on_restore_complete,
+	}
+
+
+func _drop_kit() -> void:
+	if _kit == null:
+		return
+	var handlers := _handlers()
+	for sig in handlers:
+		if _kit.has_signal(sig) and _kit.is_connected(sig, handlers[sig]):
+			_kit.disconnect(sig, handlers[sig])
+	_kit = null
 
 
 func _start() -> void:
@@ -67,11 +111,9 @@ func _start() -> void:
 	_kit = ClassDB.instantiate(PLUGIN_CLASS)
 	if _kit == null:
 		return
-	_kit.connect("purchased_transactions", _on_purchased_transactions, CONNECT_DEFERRED)
-	_kit.connect("revoked_transactions", _on_revoked_transactions, CONNECT_DEFERRED)
-	_kit.connect("purchase_complete", _on_purchase_complete, CONNECT_DEFERRED)
-	_kit.connect("get_products_complete", _on_products, CONNECT_DEFERRED)
-	_kit.connect("restore_purchases_complete", _on_restore_complete, CONNECT_DEFERRED)
+	var handlers := _handlers()
+	for sig in handlers:
+		_kit.connect(sig, handlers[sig], CONNECT_DEFERRED)
 	var ids: Array[String] = [] # the plugin wants a typed String array
 	for id in StoreConfig.product_ids():
 		ids.append(id)
@@ -93,8 +135,11 @@ func _on_products(status: int, products: Array) -> void:
 
 ## The account's whole current entitlement set (start-up, after a purchase, on push).
 func _on_purchased_transactions(transactions: Array) -> void:
-	_owned = _ours_in(transactions)
-	_restore_heard = true
+	var found := _ours_in(transactions)
+	_restore_active = false
+	if found.is_empty():
+		return # nothing learned; never reported as "owns nothing"
+	_owned = found
 	if _owned.has(_purchasing):
 		_purchasing = ""
 	ownership_known.emit(_owned, true)
@@ -129,17 +174,21 @@ func _on_purchase_complete(status: int) -> void:
 
 
 func _on_restore_complete(status: int) -> void:
+	if not _restore_active:
+		return # late or duplicate callback
 	if status != STATUS_OK:
-		purchase_failed.emit("failed")
+		_restore_active = false
+		purchase_failed.emit("restore_failed")
 		return
-	_restore_heard = false
+	var token := _restore_token
+	_drop_kit()
 	_prices.clear()
-	_kit = null
 	_start()
-	await get_tree().create_timer(RESTORE_SETTLE_SECONDS, true, false, true).timeout
-	if not _restore_heard:
-		_owned = PackedStringArray()
-		ownership_known.emit(_owned, true)
+	await get_tree().create_timer(restore_settle_seconds, true, false, true).timeout
+	if token != _restore_token or not _restore_active:
+		return # an entitlement answer already concluded this restore, or a newer one began
+	_restore_active = false
+	ownership_known.emit(PackedStringArray(), false) # unconfirmed: keeps whatever was verified before
 
 
 func _ours_in(transactions: Array) -> PackedStringArray:

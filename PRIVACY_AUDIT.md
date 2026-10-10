@@ -23,7 +23,7 @@ text, regenerate, bump "Last updated"** (and re-check the store forms: Data safe
 | Analytics | PASS | none in the project (BeamShift's own). Google Play services/AdMob have their own diagnostics - policy says so |
 | Crash reporting | PASS | none in the project |
 | ATT | PASS | no ATT call, no `NSUserTrackingUsageDescription`, `privacy/tracking_enabled=false`, CI checks `NSPrivacyTracking=false` |
-| Advertising identifiers | WARNING | Merged debug manifest contains `android.permission.AD_ID` + `com.google.android.gms.permission.AD_ID` (added by the ad SDK, not by `export_presets.cfg`). Policy words it as "may use identifiers ..." and states that BeamShift's own code does not read the Android advertising ID and that Google documents the AAID as not transmitted for child-directed requests (Next-Gen SDK 1.4.0 docs; NOT source-proven). Release AAB 1.0.1 (10005) carries both AD_ID permissions: `com.google.android.gms.permission.AD_ID` (ads-mobile-sdk 1.4.0 / play-services-ads-identifier 18.0.0) and the non-standard `android.permission.AD_ID` (Poing bridge AAR). Play Console: Data safety / Advertising-ID declaration must be answered consistently, and for a Families/child-directed app Play may require the AD_ID permission to be removed (`tools:node="remove"`) - owner decision, not done here |
+| Advertising identifiers | WARNING | Merged debug manifest contains `android.permission.AD_ID` + `com.google.android.gms.permission.AD_ID` (added by the ad SDK, not by `export_presets.cfg`). Policy words it as "may use identifiers ..." and states that BeamShift's own code does not read the Android advertising ID and that Google documents the AAID as not transmitted for child-directed requests (Next-Gen SDK 1.4.0 docs; NOT source-proven). Release AAB 1.0.1 (10005) carries both AD_ID permissions: `com.google.android.gms.permission.AD_ID` (ads-mobile-sdk 1.4.0 / play-services-ads-identifier 18.0.0) and the non-standard `android.permission.AD_ID` (Poing bridge AAR). **Phase 2 (2026-10-09): both permissions are now stripped in source** by `addons/beamshift_export` (`tools:node="remove"`); policy section 5 updated; built-manifest check and Console "No" answer pending (RELEASE_READINESS_ANDROID.md) |
 | Approximate location from ad SDK | WARNING | Policy says IP-derived approximate location may be inferred by Google. Cannot prove the SDK's exact behaviour from source |
 | Android permissions | WARNING | Preset: INTERNET only. Merged manifest also has ACCESS_NETWORK_STATE, READ_BASIC_PHONE_STATE, WAKE_LOCK, FOREGROUND_SERVICE, BILLING (from SDKs). No camera/mic/contacts/storage/location. Re-check the merged manifest of the RELEASE build before submission |
 | iOS privacy config | PASS | no camera/mic/photo usage strings, no collected-data declarations set to true, tracking off, Apple sign-in entitlement only |
@@ -42,7 +42,7 @@ text, regenerate, bump "Last updated"** (and re-check the store forms: Data safe
 
 ## Corrections to the brief's assumptions
 None contradicted the source, but three things needed careful wording rather than "we receive nothing":
-Apple sign-in *requests* email (not stored); the connectivity probe goes to a Google host; the ad SDK adds the AD_ID permission.
+Apple sign-in *requests* email (not stored); the connectivity probe goes to a Google host; the ad SDK adds the AD_ID permission, which the Android build now removes (source; pending built-manifest check).
 
 ## Families / age-screen update (2026-10-03)
 

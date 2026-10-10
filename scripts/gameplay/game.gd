@@ -17,6 +17,9 @@ extends Control
 @onready var _back_button: Button = %BackButton
 @onready var _reset_button: Button = %ResetButton
 @onready var _pause_button: Button = %PauseButton
+@onready var _info_button: Button = %InfoButton
+## Tile Information legend: at most one instance, rebuilt from the loaded level every time it opens.
+var _tile_info_popup: TileInfoPopup = null
 ## Phase 3 (Procedural Generator V1) - QA-only, see LevelManager.
 ## SHOW_PROCEDURAL_QA_NEXT_BUTTON's own doc comment for exactly what this
 ## does and does not touch.
@@ -118,6 +121,7 @@ func _ready() -> void:
 	_back_button.pressed.connect(_on_back_pressed)
 	_reset_button.pressed.connect(_on_reset_pressed)
 	_pause_button.pressed.connect(_on_pause_pressed)
+	_info_button.pressed.connect(_open_tile_info)
 	_qa_next_button.pressed.connect(_on_qa_next_pressed)
 	_hint = HintManager.new()
 	_hint.bind(_grid)
@@ -126,7 +130,7 @@ func _ready() -> void:
 	_hint_button.pressed.connect(_on_hint_pressed)
 	_build_hint_glow()
 	# Back is a flat icon (no frame), so the frame-shaped glow would draw a stray square.
-	for b: Button in [_hint_button, _reset_button, _pause_button]:
+	for b: Button in [_hint_button, _reset_button, _pause_button, _info_button]:
 		BeamButtonGlow.attach(b)
 	AdManager.rewarded_opened.connect(_on_ad_rewarded_opened)
 	AdManager.rewarded_closed.connect(_on_ad_rewarded_closed)
@@ -187,6 +191,9 @@ func _notification(what: int) -> void:
 	if what != NOTIFICATION_WM_GO_BACK_REQUEST or InternetManager.is_blocking():
 		return
 	if _reset_ad_pending:
+		return
+	if _tile_info_popup != null:
+		_tile_info_popup.request_close()
 		return
 	if _reset_dialog != null:
 		_reset_dialog.request_cancel()
@@ -285,6 +292,7 @@ func _load_current_level(force_fresh: bool = false) -> void:
 	_rewarded_this_level = false
 	_close_hint_dialog()
 	_close_reset_dialog()
+	_close_tile_info()
 	_tutorial_complete_popup.hide()
 	_qa_next_button.visible = GameManager.is_procedural_mode and (LevelManager.SHOW_PROCEDURAL_QA_NEXT_BUTTON or _is_v3_session())
 	_qa_next_button.text = ("NEXT V5" if _is_v5_session() else "NEXT SELECTOR" if _is_selector_session() else "NEXT FUSION" if _is_fusion_session() else "NEXT V3") if _is_v3_session() else "+%d" % LevelManager.PROCEDURAL_QA_JUMP_AMOUNT
@@ -610,7 +618,7 @@ func _request_reset() -> void:
 		AdManager.load_rewarded()
 		_open_reset_dialog("AD NOT AVAILABLE", "Please try again shortly.", true)
 		return
-	_open_reset_dialog("RESET LEVEL?", "You've already used your free reset.\n\nWatch a short ad to reset again.", false)
+	_open_reset_dialog(HintAdDialog.RESET_TITLE, HintAdDialog.RESET_BODY, false)
 
 
 func _perform_reset() -> void:
@@ -1021,6 +1029,28 @@ func _hint_permission(hm: HintManager) -> void:
 		_start_rewarded_hint(hm))
 
 
+## INFO button: opens the legend for the tiles of the level currently on the board. Refused while another
+## modal/flow is up. Opening/closing touches no gameplay state (moves, orientations, hint, ads).
+func _open_tile_info() -> void:
+	if _tile_info_popup != null or _hint_dialog != null or _reset_dialog != null or _reset_ad_pending:
+		return
+	if _complete_popup.visible or _tutorial_complete_popup.visible or _pause_menu.visible or _completion_pending:
+		return
+	if InternetManager.is_blocking() or _grid.level_data == null:
+		return
+	AudioManager.play_ui_popup()
+	_tile_info_popup = TileInfoPopup.new()
+	_tile_info_popup.setup(_grid.level_data)
+	add_child(_tile_info_popup) # last child: above the HUD, popups and pause menu
+	_tile_info_popup.closed.connect(_close_tile_info)
+
+
+func _close_tile_info() -> void:
+	if _tile_info_popup != null:
+		_tile_info_popup.queue_free()
+		_tile_info_popup = null
+
+
 func _close_hint_dialog() -> void:
 	if _hint_dialog != null:
 		_hint_dialog.queue_free()
@@ -1045,7 +1075,6 @@ func _on_ad_rewarded_opened() -> void:
 func _on_ad_rewarded_closed() -> void:
 	_hint_ad_open = false
 	_hint_attention_restart()
-	_hint.rearm()
 
 
 ## QA-only HUD tag helper: the band code of the generator that built the level (V6 has its own band table).

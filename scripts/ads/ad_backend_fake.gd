@@ -7,6 +7,12 @@ extends AdBackend
 var load_ok := true
 var show_mode := "reward"
 var sdk_ok := true
+## true = initialize() never answers (a stalled native SDK).
+var hang_init := false
+## true = loads never answer (a hung SDK request).
+var hang_loads := false
+var load_requests := 0
+var abandoned: Array[String] = []
 var rewarded_shows := 0
 var interstitial_shows := 0
 var _rw := false
@@ -14,11 +20,16 @@ var _it := false
 
 
 func initialize() -> void:
+	if hang_init:
+		return
 	initialized.emit.call_deferred(sdk_ok)
 
 
 func load_rewarded() -> void:
 	if _rw:
+		return
+	load_requests += 1
+	if hang_loads:
 		return
 	if load_ok:
 		_rw = true
@@ -52,6 +63,9 @@ func show_rewarded() -> bool:
 func load_interstitial() -> void:
 	if _it:
 		return
+	load_requests += 1
+	if hang_loads:
+		return
 	if load_ok:
 		_it = true
 		interstitial_loaded.emit.call_deferred()
@@ -78,3 +92,7 @@ func show_interstitial() -> bool:
 		interstitial_opened.emit.call_deferred()
 		interstitial_closed.emit.call_deferred()
 	return true
+
+
+func abandon_load(kind: String) -> void:
+	abandoned.append(kind)

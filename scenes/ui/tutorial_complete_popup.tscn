@@ -2,6 +2,10 @@
 
 [ext_resource type="Script" path="res://scripts/ui/tutorial_complete_popup.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/ui/safe_area_margin.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/ui/settings_art_button.gd" id="3"]
+[ext_resource type="Texture2D" path="res://assets/ui/tutorial_complete/bs_btn_tutorial_next.png" id="4"]
+[ext_resource type="Texture2D" path="res://assets/ui/tutorial_complete/bs_btn_tutorial_retry.png" id="5"]
+[ext_resource type="Texture2D" path="res://assets/ui/tutorial_complete/bs_btn_tutorial_select.png" id="6"]
 
 [node name="TutorialCompletePopup" type="Control"]
 visible = false
@@ -64,10 +68,13 @@ color = Color(0.3, 0.86, 1, 0.45)
 
 [node name="NextTutorialButton" type="Button" parent="SafeMargin/Center/Panel/Body"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 150)
 layout_mode = 2
-theme_override_font_sizes/font_size = 44
-text = "NEXT TUTORIAL"
+size_flags_horizontal = 4
+script = ExtResource("3")
+art = ExtResource("4")
+content_rect = Rect2(0.0212, 0.1754, 0.9572, 0.6575)
+min_height = 180.0
+display_width = 780.0
 
 [node name="CampaignButton" type="Button" parent="SafeMargin/Center/Panel/Body"]
 unique_name_in_owner = true
@@ -79,16 +86,20 @@ text = "PLAY"
 
 [node name="RetryButton" type="Button" parent="SafeMargin/Center/Panel/Body"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 124)
 layout_mode = 2
-theme_type_variation = &"SecondaryButton"
-theme_override_font_sizes/font_size = 40
-text = "RETRY"
+size_flags_horizontal = 4
+script = ExtResource("3")
+art = ExtResource("5")
+content_rect = Rect2(0.0161, 0.1657, 0.9659, 0.6533)
+min_height = 180.0
+display_width = 780.0
 
 [node name="TutorialSelectButton" type="Button" parent="SafeMargin/Center/Panel/Body"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 124)
 layout_mode = 2
-theme_type_variation = &"SecondaryButton"
-theme_override_font_sizes/font_size = 40
-text = "TUTORIAL SELECT"
+size_flags_horizontal = 4
+script = ExtResource("3")
+art = ExtResource("6")
+content_rect = Rect2(0.017, 0.1602, 0.9669, 0.6602)
+min_height = 180.0
+display_width = 780.0

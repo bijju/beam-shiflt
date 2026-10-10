@@ -189,7 +189,6 @@ func test_hint_free_and_exhaustion() -> void:
 	_grid(game)._on_orientable_tile_clicked(cell)
 	game._on_hint_pressed()
 	game._hint.request_hint()
-	game._hint.rearm()
 	# solved board: no candidate -> unavailable
 	_solve_procedural(game, 3)
 	game._hint.grant_hint()
@@ -208,7 +207,6 @@ func test_hint_free_and_exhaustion() -> void:
 	hm.configure({})
 	ok(not hm.has_hint_source())
 	hm.clear_hint()
-	hm.rearm()
 
 
 func test_hint_gated_by_rewarded_ad() -> void:

@@ -262,9 +262,9 @@ func test_hint_opens_disclosure_first() -> void:
 	var texts: Array[String] = []
 	for n in game._hint_dialog.find_children("*", "Label", true, false):
 		texts.append(n.text)
-	ok(texts.has("GET A HINT?") and texts.has("Watch a short ad to reveal a hint."))
-	eq(game._hint_dialog._cancel_button.label_text, "CANCEL")
-	eq(game._hint_dialog._watch_button.label_text, "WATCH AD")
+	ok(texts.has("GET A HINT?") and texts.has("Watch a short ad to reveal the next move?"))
+	eq(game._hint_dialog._cancel_button.accessibility_name, "CANCEL")
+	eq(game._hint_dialog._watch_button.accessibility_name, "WATCH AD")
 	eq(fake.rewarded_shows, 0, "no ad before WATCH AD")
 	eq(shown.size(), 0)
 
@@ -443,11 +443,18 @@ func test_dialog_buttons_use_the_art_texture_and_ignore_child_input() -> void:
 		await frames(2)
 		var buttons: Array = [d._cancel_button] if info else [d._cancel_button, d._watch_button]
 		for b: SettingsArtButton in buttons:
-			eq(b.art.resource_path, "res://assets/ui/dialogs/bs_btn_dialog_action.png")
+			if info:
+				eq(b.art.resource_path, "res://assets/ui/dialogs/bs_btn_dialog_action.png")
+			else:
+				eq(b.label_text, "", "baked label: no second text drawn over the art")
 			ok(b.size.y >= UIConstants.MIN_TOUCH_TARGET, "touch target")
 			ok(b.get_global_rect().end.x <= d.get_viewport().get_visible_rect().size.x, "fully visible")
 			_art_children_ignore_input(b)
-		eq(d._cancel_button.label_text, "OK" if info else "CANCEL")
+		if info:
+			eq(d._cancel_button.label_text, "OK")
+		else:
+			eq(d._cancel_button.art.resource_path, "res://assets/ui/ad_confirmation/bs_btn_ad_cancel.png")
+			eq(d._watch_button.art.resource_path, "res://assets/ui/ad_confirmation/bs_btn_watch_ad.png")
 		var got := watch(d.cancelled)
 		d._cancel_button.pressed.emit()
 		eq(got.size(), 1, "CANCEL/OK still emits cancelled")

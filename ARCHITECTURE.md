@@ -422,6 +422,12 @@ D17. A beam with no portal in its path (every Milestone 1 level, and
 most Milestone 2 tiles) simply has exactly one segment, so rendering is
 visually identical to Milestone 1's single-`Line2D`-per-beam behavior.
 
+### Tile impact VFX (`TileImpactFX`, `VfxSettings`, D128)
+
+Splitter flash / blocker impact / target sparkle follow the same read-only pattern as the mirror burst below (spawned from `GridManager._spawn_tile_impacts()` on player taps only, shared `ImpactFX` container and cap). `VfxSettings.level` (OFF/REDUCED/FULL) is the single runtime intensity switch for all impact FX. See DECISIONS.md D128.
+
+**VFX-2 activation pulse (D129):** `TileImpactFX.Kind.PULSE` (soft expanding ring + brief central glow, 0.40 s) is spawned by `GridManager._spawn_activation_pulses()` for Switch / Gate (closed->open) / Beam Receiver / Fusion Node (inactive->active, fused colour) from the same pre-overwrite snapshots the audio uses. `Kind.TARGET` draws the identical ring (`_draw_pulse`) plus its sparkles, so a target gets ONE effect, never a pulse on top. A newly activated Receiver's pulse replaces the Era 2 RECEIVER burst for that evaluation.
+
 ### Mirror impact VFX (`LaserMirrorImpactFX`, D71)
 
 A purely cosmetic burst where a beam reflects off a mirror, layered on the
@@ -2243,3 +2249,10 @@ work list seeded emitters (tile order) -> remote emitters -> fusion nodes; branc
 ## Generator V6 (D125)
 
 V6 is a version-gated layer over the V3-V5 composition pipeline: `ProceduralContractV6` supplies bands / policies / budget / archetypes through `req["v6_*"]` keys; shared code branches only on `req.has("v6")`. Phase gadget = `ProceduralComposerV3._place_phase`. New-play routing lives only in `LevelManager.procedural_generator_version_for_new_play()`. See DECISIONS.md D125 and PROCEDURAL_GENERATION.md section 21.
+
+### Beam flow, completion celebration, rotation feedback (VFX-3/4/5, D130)
+
+All three live under `GridManager`, read the already-computed `_last_result`, honour `VfxSettings` and never mutate puzzle state:
+- `BeamFlowFX` ("BeamFlow"): one node, one `_draw()`, fed by `_redraw_beams()` with the beams' own pixel polylines; processes only while beams exist and VFX is not OFF.
+- `BoardCelebrationFX` ("CelebrationFX"): spawned once on the accepted tap that flips `is_solved`; lives inside `game.gd`'s `LEVEL_COMPLETE_DELAY`; cleared by `load_level()`/layout change.
+- `RotationFeedbackFX` ("RotationFX", `_rotation_fx[pos]`): one overlay per cell, restarted by repeat taps, spawned after the orientation commit; the tile node is never transformed.

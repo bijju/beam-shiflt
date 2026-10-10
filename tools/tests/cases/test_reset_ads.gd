@@ -110,9 +110,9 @@ func test_second_reset_asks_then_reward_resets() -> void:
 	var texts: Array[String] = []
 	for n in game._reset_dialog.find_children("*", "Label", true, false):
 		texts.append(n.text)
-	ok(texts.has("RESET LEVEL?"))
-	eq(game._reset_dialog._cancel_button.label_text, "CANCEL")
-	eq(game._reset_dialog._watch_button.label_text, "WATCH AD")
+	ok(texts.has("RESET LEVEL?") and texts.has("Watch a short ad to reset this level?"))
+	eq(game._reset_dialog._cancel_button.accessibility_name, "CANCEL")
+	eq(game._reset_dialog._watch_button.accessibility_name, "WATCH AD")
 	eq(fake.rewarded_shows, 0, "no ad before WATCH AD")
 	eq(game.moves_used, 1, "nothing reset yet")
 	game._reset_dialog._watch_button.pressed.emit()

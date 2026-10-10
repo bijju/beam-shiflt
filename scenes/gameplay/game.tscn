@@ -16,6 +16,7 @@
 [ext_resource type="Script" path="res://scripts/ui/aspect_bar.gd" id="13"]
 [ext_resource type="PackedScene" path="res://scenes/ui/tutorial_panel.tscn" id="14"]
 [ext_resource type="PackedScene" path="res://scenes/ui/tutorial_complete_popup.tscn" id="15"]
+[ext_resource type="Texture2D" path="res://assets/ui/tile_info/bs_btn_tile_info.png" id="16"]
 
 [node name="Game" type="Control"]
 process_mode = 3
@@ -105,7 +106,7 @@ display_width = 210.0
 [node name="LeftSlot" type="Control" parent="SafeMargin/Layout/TopBar"]
 layout_mode = 1
 anchor_left = 0.25
-anchor_right = 0.62
+anchor_right = 0.52
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
@@ -127,8 +128,8 @@ clip_text = true
 
 [node name="RightSlot" type="Control" parent="SafeMargin/Layout/TopBar"]
 layout_mode = 1
-anchor_left = 0.62
-anchor_right = 0.97
+anchor_left = 0.52
+anchor_right = 0.81
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
@@ -147,6 +148,26 @@ theme_override_font_sizes/font_size = 38
 text = "MOVES: 0"
 horizontal_alignment = 2
 vertical_alignment = 1
+
+[node name="InfoButton" type="Button" parent="SafeMargin/Layout/TopBar"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 6
+anchor_left = 1.0
+anchor_top = 0.5
+anchor_right = 1.0
+anchor_bottom = 0.5
+offset_left = -158.0
+offset_top = -72.0
+offset_right = -14.0
+offset_bottom = 72.0
+grow_horizontal = 0
+grow_vertical = 2
+script = ExtResource("bsab")
+art = ExtResource("16")
+content_rect = Rect2(0.0413, 0.0432, 0.9174, 0.9086)
+display_width = 140.0
+min_height = 144.0
 
 [node name="CenterArea" type="Control" parent="SafeMargin/Layout"]
 layout_mode = 2

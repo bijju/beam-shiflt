@@ -623,6 +623,12 @@ jobs:
             nope "PrivacyInfo.xcprivacy exists"
           fi
 
+          # iPhone-only V1: native iPad support must not be present (UIDeviceFamily == [1]).
+          fam_n=$(val "$PL" UIDeviceFamily || echo missing)
+          fam_0=$(val "$PL" UIDeviceFamily.0 || echo missing)
+          if [ "$fam_n" = "1" ] && [ "$fam_0" = "1" ]; then ok "UIDeviceFamily = [1] (iPhone only)"
+          else nope "UIDeviceFamily must be [1] iPhone only (count '$fam_n', first '$fam_0'); native iPad support is not allowed"; fi
+
           if [ "$bad" != 0 ]; then echo "::error::IPA validation failed - nothing will be uploaded"; exit 1; fi
           echo "IPA validation passed: $PACKAGE_NAME $EXPECT_VERSION ($EXPECT_BUILD)"
 

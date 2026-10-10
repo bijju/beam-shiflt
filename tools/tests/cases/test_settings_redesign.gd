@@ -101,8 +101,8 @@ func test_toggles_work_and_persist() -> void:
 func test_account_text_and_version() -> void:
 	var s := await _open()
 	ok(s._cloud_name.text != "", "account name shown")
-	ok(s._cloud_status.text.contains("stored"), "local-progress wording kept")
-	ok(not s._cloud_status.text.to_lower().contains("cloud"), "never implies cloud save")
+	ok(s._cloud_local.text.contains("stored"), "local-progress wording kept")
+	ok(not (s._cloud_status.text + s._cloud_local.text).to_lower().contains("cloud"), "never implies cloud save")
 	eq(s._version.text, "BeamShift v%s" % ProjectSettings.get_setting("application/config/version", "1.0.0"))
 	s.queue_free()
 

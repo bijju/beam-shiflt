@@ -21,6 +21,9 @@ const QA_BYPASS_REWARDED := false
 const CHILD_DIRECTED := true
 ## UMP sometimes never calls back; start the SDK anyway after this many seconds.
 const CONSENT_TIMEOUT_SECONDS := 8.0
+## Diagnostic only: if the SDK has not reported "initialised" this long after start, AdManager
+## logs it (a silent native-plugin stall is otherwise indistinguishable from "ads never load").
+const INIT_WATCHDOG_SECONDS := 30.0
 
 ## Interstitial rule: every N legitimate completions AND at least this many seconds
 ## since the last interstitial. The counter resets ONLY when an interstitial is
@@ -31,6 +34,9 @@ const INTERSTITIAL_MIN_SECONDS := 120
 ## Ad load retry back-off after a failed load (seconds, doubles up to the max).
 const RETRY_SECONDS := 30.0
 const RETRY_MAX_SECONDS := 240.0
+## A load that has neither succeeded nor failed after this long is treated as hung: abandoned
+## (the SDK is told to forget it) and retried with the back-off above. Normal loads take 1-5 s.
+const LOAD_TIMEOUT_SECONDS := 20.0
 
 const TEST_IDS := {
 	"android": {

@@ -40,10 +40,20 @@ var _interstitial_ready := false
 var _rewarded_retry := 0.0
 var _interstitial_retry := 0.0
 var _retry_pending := {"rewarded": false, "interstitial": false}
+## One in-flight load per kind. The token invalidates a watchdog/late event of an older load.
+var _loading := {"rewarded": false, "interstitial": false}
+var _load_token := {"rewarded": 0, "interstitial": 0}
+## Injectable (tests shorten it).
+var load_timeout := AdConfig.LOAD_TIMEOUT_SECONDS
 var _hint_callback: Callable = Callable()
 var _reward_granted := false
 var _interstitial_done: Callable = Callable()
 var _muted_before := false
+## Diagnostics: the SDK never answered initialize() within AdConfig.INIT_WATCHDOG_SECONDS.
+var init_stalled := false
+var _init_answered := false
+## Injectable (tests shorten it).
+var init_watchdog := AdConfig.INIT_WATCHDOG_SECONDS
 
 
 func _ready() -> void:
@@ -54,6 +64,9 @@ func _ready() -> void:
 		return
 	if AdConfig.platform() == "":
 		return # desktop / editor: no ad platform, hints stay free
+	_log("starting on %s: test ids=%s, rewarded unit set=%s, interstitial unit set=%s" % [
+		AdConfig.platform(), str(AdConfig.USE_TEST_IDS),
+		str(AdConfig.unit_id("rewarded") != ""), str(AdConfig.unit_id("interstitial") != "")])
 	use_backend(AdBackendAdMob.new())
 	initialize_ads()
 
@@ -66,6 +79,8 @@ func _exit_tree() -> void:
 ## Selects the platform bridge (tests inject a fake).
 func use_backend(backend: AdBackend) -> void:
 	_backend = backend
+	if not InternetManager.internet_restored.is_connected(_on_internet_restored):
+		InternetManager.internet_restored.connect(_on_internet_restored)
 	_backend.initialized.connect(_on_initialized)
 	_backend.rewarded_loaded.connect(_on_rewarded_loaded)
 	_backend.rewarded_load_failed.connect(_on_rewarded_load_failed)
@@ -83,7 +98,17 @@ func use_backend(backend: AdBackend) -> void:
 ## Consent (UMP) then SDK init, asynchronously; loads both ad types once ready.
 func initialize_ads() -> void:
 	if _backend != null:
+		_init_answered = false
 		_backend.initialize()
+		if is_inside_tree():
+			get_tree().create_timer(init_watchdog).timeout.connect(_on_init_watchdog)
+
+
+func _on_init_watchdog() -> void:
+	if _init_answered:
+		return
+	init_stalled = true
+	push_warning("[Ads] SDK initialisation has not completed after %ds (native plugin stalled? consent unanswered?). Ads stay off until it does." % int(init_watchdog))
 
 
 func is_supported() -> bool:
@@ -100,6 +125,7 @@ func forced_ads_removed() -> bool:
 ## can never show after the purchase.
 func on_forced_ads_removed() -> void:
 	_interstitial_ready = false
+	_end_load("interstitial")
 	if _backend != null:
 		_backend.discard_interstitial()
 
@@ -130,7 +156,8 @@ func is_showing() -> bool:
 func load_rewarded() -> void:
 	if not InternetManager.is_online:
 		return
-	if _backend != null and _sdk_ready and not _rewarded_ready:
+	if _backend != null and _sdk_ready and not _rewarded_ready and not _loading["rewarded"]:
+		_begin_load("rewarded")
 		_backend.load_rewarded()
 
 
@@ -138,9 +165,26 @@ func load_interstitial() -> void:
 	if forced_ads_removed():
 		return
 	if not InternetManager.is_online:
+		_log("interstitial load deferred: offline (reloads on reconnect)")
 		return
-	if _backend != null and _sdk_ready and not _interstitial_ready:
+	if _backend != null and _sdk_ready and not _interstitial_ready and not _loading["interstitial"]:
+		_begin_load("interstitial")
 		_backend.load_interstitial()
+
+
+## Loads skipped while offline (or lost to a failed-load retry that fired offline) are
+## retried here; without it an app that started offline never had ads until a restart.
+func _on_internet_restored() -> void:
+	if _sdk_ready:
+		# A request started while the connection was dying may never answer: start clean.
+		_abandon_load("rewarded", "internet restored")
+		_abandon_load("interstitial", "internet restored")
+		load_rewarded()
+		load_interstitial()
+
+
+func _log(message: String) -> void:
+	print("[Ads] ", message)
 
 
 # --- Rewarded hint ----------------------------------------------------------------------
@@ -173,19 +217,28 @@ func show_rewarded_action(on_result: Callable) -> String:
 
 
 func _on_initialized(ok: bool) -> void:
+	_init_answered = true
+	init_stalled = false
+	_log("SDK initialised ok=%s online=%s" % [str(ok), str(InternetManager.is_online)])
 	_sdk_ready = ok
+	if not ok:
+		_end_load("rewarded")
+		_end_load("interstitial")
 	if ok:
 		load_rewarded()
 		load_interstitial()
 
 
 func _on_rewarded_loaded() -> void:
+	_end_load("rewarded")
 	_rewarded_ready = true
 	_rewarded_retry = 0.0
 	rewarded_loaded.emit()
 
 
 func _on_rewarded_load_failed(message: String) -> void:
+	_log("rewarded load FAILED: " + message)
+	_end_load("rewarded")
 	_rewarded_ready = false
 	rewarded_failed.emit(message)
 	_schedule_retry("rewarded")
@@ -265,22 +318,51 @@ func is_interstitial_due() -> bool:
 ## opportunity moves to the next completion).
 func maybe_show_interstitial_after_completion(suppressed: bool, on_done: Callable) -> bool:
 	if state == State.SHOWING_INTERSTITIAL:
+		_log("interstitial skipped: already showing (Next tap swallowed)")
 		return true # second tap on Next while the ad is up: swallow it
-	if forced_ads_removed():
+	var reason := interstitial_skip_reason(suppressed)
+	if reason != "":
+		_log("interstitial skipped: " + reason)
 		return false
-	if not is_supported() or state != State.IDLE or suppressed or not is_interstitial_due():
-		return false
-	if not is_interstitial_ready() or not _backend.has_interstitial():
-		load_interstitial() # not ready: never block progression; counter kept (>= threshold)
+	if not _backend.has_interstitial():
+		_interstitial_ready = false
+		_log("interstitial skipped: backend has no loaded ad (reloading)")
+		load_interstitial()
 		return false
 	state = State.SHOWING_INTERSTITIAL
 	_interstitial_done = on_done
 	_interstitial_ready = false
 	_duck_audio(true)
+	_log("interstitial SHOWING (completions=%d)" % SaveManager.ad_completions_since_interstitial)
 	if not _backend.show_interstitial():
 		_finish_interstitial(false)
 		return false
 	return true
+
+
+## Why an interstitial would NOT be shown right now ("" = it may show). Diagnostics only
+## carry counters and reasons, never ad-unit ids.
+func interstitial_skip_reason(suppressed: bool) -> String:
+	if forced_ads_removed():
+		return "No Forced Ads owned"
+	if not is_supported():
+		return "ads unsupported on this build/platform"
+	if not _sdk_ready:
+		return "SDK not initialised"
+	if state != State.IDLE:
+		return "another full-screen ad is showing"
+	if suppressed:
+		return "rewarded ad watched on this level"
+	var n := SaveManager.ad_completions_since_interstitial
+	if n < AdConfig.INTERSTITIAL_EVERY_COMPLETIONS:
+		return "completions %d/%d" % [n, AdConfig.INTERSTITIAL_EVERY_COMPLETIONS]
+	var since := _now() - SaveManager.ad_last_interstitial_unix
+	if since < AdConfig.INTERSTITIAL_MIN_SECONDS:
+		return "cooldown %ds/%ds" % [since, AdConfig.INTERSTITIAL_MIN_SECONDS]
+	if not _interstitial_ready:
+		load_interstitial()
+		return "no ad loaded yet (completions=%d, online=%s)" % [n, str(InternetManager.is_online)]
+	return ""
 
 
 func show_interstitial(on_done: Callable) -> bool:
@@ -288,12 +370,19 @@ func show_interstitial(on_done: Callable) -> bool:
 
 
 func _on_interstitial_loaded() -> void:
+	_log("interstitial loaded")
+	_end_load("interstitial")
+	if forced_ads_removed(): # bought No Forced Ads while this request was in flight
+		_backend.discard_interstitial()
+		return
 	_interstitial_ready = true
 	_interstitial_retry = 0.0
 	interstitial_loaded.emit()
 
 
 func _on_interstitial_load_failed(message: String) -> void:
+	_log("interstitial load FAILED: " + message)
+	_end_load("interstitial")
 	_interstitial_ready = false
 	interstitial_failed.emit(message)
 	_schedule_retry("interstitial")
@@ -309,6 +398,7 @@ func _on_interstitial_closed() -> void:
 
 
 func _on_interstitial_show_failed(message: String) -> void:
+	_log("interstitial show FAILED: " + message + " (counter kept)")
 	interstitial_failed.emit(message)
 	_finish_interstitial(false)
 
@@ -318,6 +408,7 @@ func _finish_interstitial(shown: bool) -> void:
 		return
 	state = State.IDLE
 	_duck_audio(false)
+	_log("interstitial finished shown=%s" % str(shown))
 	if shown:
 		SaveManager.ad_completions_since_interstitial = 0
 		SaveManager.ad_last_interstitial_unix = _now()
@@ -353,6 +444,38 @@ func _duck_audio(duck: bool) -> void:
 		AudioServer.set_bus_mute(bus, true)
 	else:
 		AudioServer.set_bus_mute(bus, _muted_before)
+
+
+## Marks a load in flight and arms its watchdog: neither success nor failure within
+## `load_timeout` means the SDK request is hung (observed on device).
+func _begin_load(kind: String) -> void:
+	_loading[kind] = true
+	_load_token[kind] += 1
+	_log("%s load started" % kind)
+	if is_inside_tree():
+		get_tree().create_timer(load_timeout).timeout.connect(_on_load_timeout.bind(kind, _load_token[kind]))
+
+
+## Any answer (success, failure) or cancellation ends the load and voids its watchdog.
+func _end_load(kind: String) -> void:
+	_loading[kind] = false
+	_load_token[kind] += 1
+
+
+func _on_load_timeout(kind: String, token: int) -> void:
+	if not _loading[kind] or token != _load_token[kind]:
+		return # already answered, or superseded by a newer request
+	_abandon_load(kind, "timeout after %ds" % int(load_timeout))
+	_schedule_retry(kind)
+
+
+func _abandon_load(kind: String, reason: String) -> void:
+	if not _loading[kind]:
+		return
+	_log("%s load abandoned: %s" % [kind, reason])
+	_end_load(kind)
+	if _backend != null:
+		_backend.abandon_load(kind)
 
 
 func _schedule_retry(kind: String) -> void:

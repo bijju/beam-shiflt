@@ -3,7 +3,7 @@ extends Node
 ##   godot --path . --resolution 1080x1920 res://tools/ui_shots/ui_shots.tscn -- out=<dir> [only=a,b]
 ## Saves one PNG per screen into <dir> named <screen>_<height>.png.
 
-const SCREENS := ["main_menu", "settings", "settings_long", "tutorial_select", "level_select", "account", "account_connect", "account_retry", "account_connected", "about", "privacy_policy", "game", "game_tutorial", "pause", "level_complete", "level_complete_3", "level_complete_1", "level_complete_hint", "level_complete_peak", "level_complete_final", "tutorial_complete", "dialog_confirm", "internet_blocker", "age_selection", "hint_ad_dialog", "reset_ad_dialog", "reset_ad_unavailable"]
+const SCREENS := ["main_menu", "settings", "settings_long", "tutorial_select", "level_select", "account", "account_connect", "account_retry", "account_connected", "about", "privacy_policy", "game", "game_tutorial", "pause", "level_complete", "level_complete_3", "level_complete_1", "level_complete_hint", "level_complete_peak", "level_complete_final", "tutorial_complete", "dialog_confirm", "internet_blocker", "age_selection", "hint_ad_dialog", "reset_ad_dialog", "reset_ad_unavailable", "hint_arrow", "hint_arrow_top", "hint_ad_dialog_busy", "tile_info_full", "tile_info_small"]
 
 var _out := ""
 var _only: PackedStringArray = []
@@ -67,11 +67,11 @@ func _shoot(name: String) -> void:
 		"about": node = load("res://scenes/ui/about_screen.tscn").instantiate()
 		"privacy_policy": node = load("res://scenes/ui/privacy_policy_screen.tscn").instantiate()
 		"age_selection": node = load("res://scenes/ui/age_selection.tscn").instantiate()
-		"game", "game_tutorial", "pause", "level_complete", "level_complete_3", "level_complete_1", "level_complete_hint", "level_complete_peak", "level_complete_final", "tutorial_complete", "hint_ad_dialog", "reset_ad_dialog", "reset_ad_unavailable":
+		"game", "game_tutorial", "pause", "level_complete", "level_complete_3", "level_complete_1", "level_complete_hint", "level_complete_peak", "level_complete_final", "tutorial_complete", "hint_ad_dialog", "reset_ad_dialog", "reset_ad_unavailable", "hint_arrow", "hint_arrow_top", "hint_ad_dialog_busy", "tile_info_full", "tile_info_small", "vfx_flow", "vfx_celebrate", "vfx_rotate":
 			GameManager.is_tutorial_mode = name in ["game_tutorial", "tutorial_complete"]
 			GameManager.is_procedural_mode = false
 			GameManager.entered_via_level_select = true
-			GameManager.current_level_id = 27
+			GameManager.current_level_id = 1 if name == "vfx_celebrate" else 27
 			GameManager.current_tutorial_id = 3
 			node = load("res://scenes/gameplay/game.tscn").instantiate()
 		"t37_seq":
@@ -103,13 +103,78 @@ func _shoot(name: String) -> void:
 			await _t37_sequence(node)
 		"pause": node._on_pause_pressed()
 		"hint_ad_dialog": node.add_child(HintAdDialog.new())
-		"reset_ad_dialog": node._open_reset_dialog("RESET LEVEL?", "You've already used your free reset.\n\nWatch a short ad to reset again.", false)
+		"tile_info_full", "tile_info_small":
+			var lvl := LevelData.new()
+			lvl.grid_width = 6
+			lvl.grid_height = 6
+			var all: Array = TileInfoRegistry.ORDER if name == "tile_info_full" else [GridTypes.TileType.EMITTER, GridTypes.TileType.MIRROR, GridTypes.TileType.TARGET]
+			for i in all.size():
+				var tp := TilePlacement.new()
+				tp.tile_type = all[i]
+				tp.position = Vector2i(i % 6, i / 6)
+				tp.rotatable = false
+				lvl.tiles.append(tp)
+			var pop := TileInfoPopup.new()
+			pop.setup(lvl)
+			node.add_child(pop)
+		"vfx_celebrate":
+			node._grid._on_orientable_tile_clicked(Vector2i(3, 5)) # the one flip that solves Level 1
+			await get_tree().process_frame
+			var cel: BoardCelebrationFX = node._grid.get_node("CelebrationFX")
+			cel.process_mode = Node.PROCESS_MODE_DISABLED # freeze the Tween; drive progress by hand
+			for c in node._grid.get_node("ImpactFX").get_children():
+				c.process_mode = Node.PROCESS_MODE_DISABLED
+			for c in node._grid.get_children():
+				if c is RotationFeedbackFX:
+					c.process_mode = Node.PROCESS_MODE_DISABLED
+					c.progress = 1.0
+			for pr in [0.15, 0.4, 0.62, 0.85]:
+				cel.progress = pr
+				for c in node._grid.get_node("ImpactFX").get_children():
+					if c is TileImpactFX:
+						c.progress = minf(1.0, pr * cel.duration / TileImpactFX.DURATION[c.kind])
+				await get_tree().process_frame
+				await get_tree().process_frame
+				get_viewport().get_texture().get_image().save_png("%s/vfx_celebrate_%d_%d.png" % [_out, int(pr * 100), int(get_viewport().get_visible_rect().size.y)])
+		"vfx_rotate":
+			var rcells: Array = node._grid.tile_orientations.keys()
+			node._grid._on_orientable_tile_clicked(rcells[rcells.size() / 2])
+			await get_tree().process_frame
+			var rfx: RotationFeedbackFX = node._grid.get_node("RotationFX")
+			rfx.process_mode = Node.PROCESS_MODE_DISABLED
+			for pr in [0.15, 0.45, 0.75]:
+				rfx.progress = pr
+				await get_tree().process_frame
+				await get_tree().process_frame
+				get_viewport().get_texture().get_image().save_png("%s/vfx_rotate_%d_%d.png" % [_out, int(pr * 100), int(get_viewport().get_visible_rect().size.y)])
+		"vfx_flow":
+			for i in 3:
+				await get_tree().process_frame
+				get_viewport().get_texture().get_image().save_png("%s/vfx_flow_phase%d_%d.png" % [_out, i, int(get_viewport().get_visible_rect().size.y)])
+				await get_tree().create_timer(0.23).timeout
+		"hint_ad_dialog_busy":
+			var dlg := HintAdDialog.new()
+			node.add_child(dlg)
+			await get_tree().process_frame
+			dlg._watch_button.disabled = true
+			dlg._watch_button._apply_visual_state()
+		"reset_ad_dialog": node._open_reset_dialog(HintAdDialog.RESET_TITLE, HintAdDialog.RESET_BODY, false)
 		"reset_ad_unavailable": node._open_reset_dialog("AD NOT AVAILABLE", "Please try again shortly.", true)
 		"level_complete", "level_complete_3", "level_complete_1", "level_complete_hint", "level_complete_peak", "level_complete_final":
 			var st := 3 if name in ["level_complete_3", "level_complete_peak"] else (1 if name == "level_complete_1" else 2)
 			node._complete_popup.show_result(8, st, name != "level_complete_final", 7, false, name == "level_complete_hint", true, 10, 24)
 			node._complete_popup.skip_presentation()
 		"tutorial_complete": node._tutorial_complete_popup.show_result(false)
+		"hint_arrow", "hint_arrow_top":
+			var cells: Array = node._grid.tile_orientations.keys()
+			cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
+			node._hint.show_hint(cells[0] if name == "hint_arrow_top" else cells[cells.size() / 2])
+			var ar: HintArrow = node._grid.get_hint_arrow()
+			print("ARROWDBG ", ar.position, ar._art.position, ar._art.size, ar._art.get_global_rect(), " grid ", node._grid.get_global_rect(), " cell ", node._grid.cell_size, " clip ", node._grid.clip_contents)
+			for i in 3:
+				await get_tree().process_frame
+				get_viewport().get_texture().get_image().save_png("%s/%s_phase%d_%d.png" % [_out, name, i, int(get_viewport().get_visible_rect().size.y)])
+				await get_tree().create_timer(0.17).timeout
 		"internet_blocker":
 			InternetManager._resolve_check(false)
 			InternetManager._resolve_check(false)

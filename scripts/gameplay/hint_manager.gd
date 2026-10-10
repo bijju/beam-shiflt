@@ -21,7 +21,6 @@ signal hint_cleared
 signal hint_unavailable
 
 const NONE := Vector2i(-1, -1)
-const AUTO_CLEAR_SEC := 6.0
 const SOLUTION_TABLE_PATH := "res://levels/hint_solutions.json"
 
 var grid: GridManager
@@ -35,7 +34,6 @@ var tutorial_state: Callable = Callable()
 
 var _shown: Dictionary = {}   # cell -> "pending" (hinted, not yet solved) | "resolved"
 var _active: Vector2i = NONE
-var _token: int = 0
 static var _table: Dictionary = {}
 
 
@@ -140,32 +138,10 @@ func show_hint(pos: Vector2i) -> void:
 	_shown[pos] = "pending"
 	grid.show_hint_cell(pos)
 	AudioManager.play_tutorial_step() # existing UI cue; no new audio asset
-	_token += 1
-	var my_token := _token
-	var tree := grid.get_tree()
-	if tree != null:
-		tree.create_timer(AUTO_CLEAR_SEC).timeout.connect(func() -> void:
-			if my_token == _token and _active != NONE:
-				clear_hint())
 	hint_shown.emit(pos)
 
 
-## After a full-screen ad closes: restart the auto-clear timer so the ring is not consumed
-## while the ad was up (the hint is granted from the reward callback, before the close).
-func rearm() -> void:
-	if _active == NONE or grid == null:
-		return
-	_token += 1
-	var my_token := _token
-	var tree := grid.get_tree()
-	if tree != null:
-		tree.create_timer(AUTO_CLEAR_SEC).timeout.connect(func() -> void:
-			if my_token == _token and _active != NONE:
-				clear_hint())
-
-
 func clear_hint() -> void:
-	_token += 1
 	if _active == NONE:
 		if grid != null:
 			grid.clear_hint_cell()
@@ -176,19 +152,17 @@ func clear_hint() -> void:
 	hint_cleared.emit()
 
 
-## A rotation was accepted (tile_orientations is already updated). Rotating the hinted
-## tile clears its ring; a tile hinted earlier that is now solved is resolved, and one
-## the player later turns back to wrong becomes hintable again.
+## A rotation was accepted (tile_orientations is already updated). ANY accepted tile
+## interaction clears the persistent hint (it has no timeout). A tile hinted earlier that is now
+## solved is resolved, and one the player later turns back to wrong becomes hintable again.
 func _on_move_made() -> void:
-	var tapped: Vector2i = grid.last_tap_cell
 	for pos in _shown.keys():
 		var ok: bool = grid.tile_orientations.get(pos, -1) == solution.get(pos, -2)
 		if ok:
 			_shown[pos] = "resolved"
 		elif _shown[pos] == "resolved":
 			_shown.erase(pos)
-	if tapped == _active:
-		clear_hint()
+	clear_hint()
 
 
 # --- Solver-authored table (handcrafted levels and tutorials) -----------------------

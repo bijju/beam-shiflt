@@ -22,6 +22,7 @@ const RECT_TOGGLE_OFF := Rect2(0.0192, 0.0328, 0.9612, 0.9483)
 @onready var _cloud_section: Control = %CloudSection
 @onready var _cloud_name: Label = %CloudNameLabel
 @onready var _cloud_status: Label = %CloudStatusLabel
+@onready var _cloud_local: Label = %CloudLocalLabel
 @onready var _cloud_sign_in: Button = %CloudSignInButton
 @onready var _privacy_options: Button = %PrivacyOptionsButton
 @onready var _privacy_policy: Button = %PrivacyPolicyButton
@@ -36,6 +37,8 @@ const MESSAGE_SECONDS := 4.0
 # (never clips) down to PRICE_MIN_FONT_SIZE for an unusually long string.
 const PRICE_DEFAULT_FONT_SIZE := 42
 const PRICE_MIN_FONT_SIZE := 22
+const ACCOUNT_NAME_FONT_SIZE := 52
+const ACCOUNT_NAME_MIN_FONT_SIZE := 38
 
 
 func _ready() -> void:
@@ -123,14 +126,29 @@ func _hide_message(shown: String) -> void:
 
 func _refresh_cloud() -> void:
 	_cloud_name.text = PlatformAccount.display_name if PlatformAccount.is_supported() and PlatformAccount.connected and PlatformAccount.display_name != "" else "Guest Player"
+	_fit_font(_cloud_name, ACCOUNT_NAME_FONT_SIZE, ACCOUNT_NAME_MIN_FONT_SIZE)
+	_cloud_local.text = "Game progress is stored on this device."
 	if not PlatformAccount.is_supported():
-		_cloud_status.text = "Game progress is stored locally on this device."
+		_cloud_status.text = ""
+		_cloud_local.text = "Game progress is stored locally on this device."
 	elif PlatformAccount.connected:
 		var who := PlatformAccount.display_name
 		var suffix := " as " + who if who != "" else ""
-		_cloud_status.text = "%s: connected%s.\nGame progress is stored on this device." % [PlatformAccount.service_name(), suffix]
+		_cloud_status.text = "%s: connected%s." % [PlatformAccount.service_name(), suffix]
 	else:
-		_cloud_status.text = "%s: not connected.\nGame progress is stored on this device." % PlatformAccount.service_name()
+		_cloud_status.text = "%s: not connected." % PlatformAccount.service_name()
+	_cloud_status.visible = _cloud_status.text != ""
+
+
+## Shrinks a single-line label's font (never below min_size) until its text fits the Box width; a
+## name still too long after that wraps (autowrap) instead of clipping.
+func _fit_font(label: Label, max_size: int, min_size: int) -> void:
+	var font := label.get_theme_font("font")
+	var width := label.get_viewport_rect().size.x - 2.0 * 84.0 - 2.0 * 40.0
+	var size := max_size
+	while size > min_size and font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > width:
+		size -= 2
+	label.add_theme_font_size_override("font_size", size)
 
 
 func _on_privacy_options_pressed() -> void:

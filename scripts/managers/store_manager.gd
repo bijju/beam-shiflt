@@ -30,6 +30,8 @@ const MSG_THANKS := "Thank you! Forced ads are gone."
 const MSG_RESTORED := "Purchases restored."
 const MSG_ALREADY_OWNED := "You already own this."
 const MSG_NOTHING := "No purchases to restore on this account."
+const MSG_RESTORE_KEPT := "The App Store did not confirm right now. Your purchase stays active on this device."
+const MSG_RESTORE_FAILED := "Purchases could not be restored. Check your connection and try again."
 
 # Untyped: the backend script only compiles where its plugin is installed.
 var _backend = null
@@ -137,7 +139,13 @@ func _on_ownership_known(owned_ids: PackedStringArray, authoritative: bool) -> v
 	_busy = false
 	var owns_any := not owned_ids.is_empty()
 	if _restoring:
-		purchase_finished.emit(owns_any, MSG_RESTORED if owns_any else MSG_NOTHING)
+		_restoring = false
+		if owns_any:
+			purchase_finished.emit(true, MSG_RESTORED)
+		elif SaveManager.has_entitlement(StoreConfig.NO_FORCED_ADS):
+			purchase_finished.emit(true, MSG_RESTORE_KEPT) # unconfirmed answer; nothing was revoked
+		else:
+			purchase_finished.emit(false, MSG_NOTHING)
 	elif newly_granted:
 		purchase_finished.emit(true, MSG_THANKS)
 	elif owns_any:
@@ -152,8 +160,11 @@ func _apply_grant(product_id: String) -> void:
 
 func _on_purchase_failed(reason: String) -> void:
 	_busy = false
+	_restoring = false
 	var message := ""
 	match reason:
+		"restore_failed":
+			message = MSG_RESTORE_FAILED
 		"unavailable":
 			message = MSG_UNAVAILABLE
 		"failed":

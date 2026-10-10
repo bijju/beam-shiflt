@@ -5,6 +5,18 @@
 ## See ARCHITECTURE.md ("Save format") for the on-disk schema.
 
 const SAVE_PATH := "user://savegame.json"
+## Crash-safe write: the new profile is written + verified here, then renamed over SAVE_PATH.
+const TEMP_PATH := "user://savegame.json.tmp"
+## Last-known-good copy of the primary, refreshed before each replacement.
+const BACKUP_PATH := "user://savegame.json.bak"
+## A primary that existed but could not be read is preserved here instead of being overwritten.
+const CORRUPT_PATH := "user://savegame.json.corrupt"
+
+const SOURCE_NONE := "none"
+const SOURCE_PRIMARY := "primary"
+const SOURCE_TEMP := "temp"
+const SOURCE_BACKUP := "backup"
+const SOURCE_DEFAULTS := "defaults"
 ## Bumped 1 -> 2 when campaign_* fields were added (Milestone 4,
 ## "Production Campaign Phase 1" - see DECISIONS.md D54); bumped 2 -> 3
 ## when tutorial_* fields were added (Guided Tutorial Mode - see
@@ -174,49 +186,80 @@ func _default_data() -> Dictionary:
 	}
 
 
-func load_game() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
-		_apply_data(_default_data())
-		return
+## Where the last load_game() got its data: SOURCE_PRIMARY / TEMP / BACKUP / DEFAULTS (fresh install or nothing readable).
+var last_load_source: String = SOURCE_NONE
+## Empty after a successful save_game(); otherwise a short reason for the failure.
+var last_save_error: String = ""
 
-	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+
+## Parsed profile from `path`, or {} when the file is missing, unreadable or not a JSON object.
+func _read_profile(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		push_warning("SaveManager: could not open save file, using defaults.")
-		_apply_data(_default_data())
-		return
-
+		return {}
 	var text := file.get_as_text()
 	file.close()
+	var parsed: Variant = JSON.parse_string(text)
+	return parsed if typeof(parsed) == TYPE_DICTIONARY else {}
 
-	var parsed = JSON.parse_string(text)
-	if typeof(parsed) != TYPE_DICTIONARY:
-		push_warning("SaveManager: save file malformed, using defaults.")
-		_apply_data(_default_data())
+
+func load_game() -> void:
+	var primary_exists := FileAccess.file_exists(SAVE_PATH)
+	var data := _read_profile(SAVE_PATH)
+	if not data.is_empty():
+		last_load_source = SOURCE_PRIMARY
+		_apply_data(data)
 		return
 
-	_apply_data(parsed)
+	# Primary missing/corrupt: a complete temp file is newer than the backup (interrupted rename), so it goes first.
+	for candidate in [[TEMP_PATH, SOURCE_TEMP], [BACKUP_PATH, SOURCE_BACKUP]]:
+		data = _read_profile(candidate[0])
+		if data.is_empty():
+			continue
+		push_warning("SaveManager: primary save unusable, recovered from %s." % candidate[1])
+		if primary_exists:
+			DirAccess.copy_absolute(SAVE_PATH, CORRUPT_PATH)
+		DirAccess.copy_absolute(candidate[0], SAVE_PATH)
+		last_load_source = candidate[1]
+		_apply_data(data)
+		return
+
+	if primary_exists:
+		# Nothing recoverable: keep the unreadable bytes for support instead of letting the next save overwrite them.
+		push_warning("SaveManager: save file malformed and no backup, using defaults.")
+		DirAccess.copy_absolute(SAVE_PATH, CORRUPT_PATH)
+	last_load_source = SOURCE_DEFAULTS
+	_apply_data(_default_data())
+
+
+## Dictionary field that tolerates a wrong-typed value in a damaged/hand-edited save.
+static func _dict_field(data: Dictionary, key: String) -> Dictionary:
+	var v: Variant = data.get(key, {})
+	return v if typeof(v) == TYPE_DICTIONARY else {}
 
 
 func _apply_data(data: Dictionary) -> void:
 	highest_unlocked_level = int(data.get("highest_unlocked_level", 1))
-	completed_levels = data.get("completed_levels", {})
-	best_moves_per_level = data.get("best_moves_per_level", {})
-	best_stars_per_level = data.get("best_stars_per_level", {})
+	completed_levels = _dict_field(data, "completed_levels")
+	best_moves_per_level = _dict_field(data, "best_moves_per_level")
+	best_stars_per_level = _dict_field(data, "best_stars_per_level")
 	sound_enabled = bool(data.get("sound_enabled", true))
 	music_enabled = bool(data.get("music_enabled", true))
 	# .get() defaults mean a version-1 save (predating these fields)
 	# loads cleanly with fresh campaign progress - see SAVE_VERSION.
 	campaign_highest_unlocked_level = int(data.get("campaign_highest_unlocked_level", 1))
-	campaign_completed_levels = data.get("campaign_completed_levels", {})
-	campaign_best_moves_per_level = data.get("campaign_best_moves_per_level", {})
-	campaign_best_stars_per_level = data.get("campaign_best_stars_per_level", {})
+	campaign_completed_levels = _dict_field(data, "campaign_completed_levels")
+	campaign_best_moves_per_level = _dict_field(data, "campaign_best_moves_per_level")
+	campaign_best_stars_per_level = _dict_field(data, "campaign_best_stars_per_level")
 	# Same .get() defaults reasoning for a pre-tutorial save (version 1 or 2).
 	tutorial_highest_unlocked_level = int(data.get("tutorial_highest_unlocked_level", 1))
-	tutorial_completed_levels = data.get("tutorial_completed_levels", {})
+	tutorial_completed_levels = _dict_field(data, "tutorial_completed_levels")
 	# Same .get() defaults reasoning for a pre-Phase-2 save (version <= 3) -
 	# 0/{}/0 correctly means "no resumable game yet," not an error.
 	campaign_resume_level_id = int(data.get("campaign_resume_level_id", 0))
-	campaign_resume_orientations = data.get("campaign_resume_orientations", {})
+	campaign_resume_orientations = _dict_field(data, "campaign_resume_orientations")
 	campaign_resume_move_count = int(data.get("campaign_resume_move_count", 0))
 	# Same .get() defaults reasoning for a pre-Phase-3 save (version <= 4) -
 	# procedural_current_level defaults to 1 (a fresh player starts at
@@ -226,11 +269,11 @@ func _apply_data(data: Dictionary) -> void:
 	procedural_resume_level_number = int(data.get("procedural_resume_level_number", 0))
 	procedural_resume_seed = int(data.get("procedural_resume_seed", 0))
 	procedural_resume_generator_version = int(data.get("procedural_resume_generator_version", 0))
-	procedural_resume_orientations = data.get("procedural_resume_orientations", {})
+	procedural_resume_orientations = _dict_field(data, "procedural_resume_orientations")
 	procedural_resume_move_count = int(data.get("procedural_resume_move_count", 0))
 	procedural_resume_hint_used = bool(data.get("procedural_resume_hint_used", false))
 	campaign_resume_hint_used = bool(data.get("campaign_resume_hint_used", false))
-	procedural_best_stars = data.get("procedural_best_stars", {})
+	procedural_best_stars = _dict_field(data, "procedural_best_stars")
 	# Additive field (no SAVE_VERSION bump): absent in older saves = no best yet.
 	var best_moves_data: Variant = data.get("procedural_best_moves", {})
 	procedural_best_moves = best_moves_data if typeof(best_moves_data) == TYPE_DICTIONARY else {}
@@ -255,14 +298,42 @@ func _apply_data(data: Dictionary) -> void:
 
 func save_game() -> bool:
 	saved_at = Time.get_datetime_string_from_system(true)
-	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var text := JSON.stringify(to_dict())
+
+	# 1. Write + flush + verify a complete replacement; the live save is untouched until this succeeds.
+	var file := FileAccess.open(TEMP_PATH, FileAccess.WRITE)
 	if file == null:
-		push_warning("SaveManager: could not write save file.")
-		return false
-	file.store_string(JSON.stringify(to_dict()))
+		return _fail_save("open temp failed (%s)" % error_string(FileAccess.get_open_error()))
+	var stored := file.store_string(text)
+	file.flush()
+	var write_err := file.get_error()
 	file.close()
+	if not stored or write_err != OK:
+		DirAccess.remove_absolute(TEMP_PATH)
+		return _fail_save("write failed (%s)" % error_string(write_err))
+	if _read_profile(TEMP_PATH).is_empty():
+		DirAccess.remove_absolute(TEMP_PATH)
+		return _fail_save("temp verification failed")
+
+	# 2. Refresh the last-known-good copy, but only from a primary that is itself valid.
+	if not _read_profile(SAVE_PATH).is_empty():
+		var copy_err := DirAccess.copy_absolute(SAVE_PATH, BACKUP_PATH)
+		if copy_err != OK:
+			push_warning("SaveManager: could not refresh backup (%s)." % error_string(copy_err))
+
+	# 3. Swap in. If this fails the old primary and the verified temp both survive for the next load.
+	var rename_err := DirAccess.rename_absolute(TEMP_PATH, SAVE_PATH)
+	if rename_err != OK:
+		return _fail_save("rename failed (%s)" % error_string(rename_err))
+	last_save_error = ""
 	saved.emit()
 	return true
+
+
+func _fail_save(reason: String) -> bool:
+	last_save_error = reason
+	push_warning("SaveManager: could not write save file: %s." % reason)
+	return false
 
 
 ## The whole profile as plain data - what save_game() writes.

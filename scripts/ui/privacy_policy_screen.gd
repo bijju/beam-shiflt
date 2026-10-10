@@ -4,9 +4,9 @@ extends Control
 ## and can never be triggered by a scroll drag. Every node inside the scroll is mouse-transparent
 ## so touch-drag and the mouse wheel always reach the ScrollContainer.
 
-const FONT_BODY := 34
-const FONT_SUB := 36
-const FONT_META := 32
+const FONT_BODY := 40
+const FONT_SUB := 44
+const FONT_META := 38
 const COLOR_HEADING := BeamUI.CYAN
 const COLOR_BODY := BeamUI.TEXT
 const COLOR_DIM := BeamUI.TEXT_DIM
@@ -28,7 +28,7 @@ func _ready() -> void:
 func _build_meta() -> Control:
 	var panel := _panel()
 	var box := panel.get_child(0) as VBoxContainer
-	box.add_child(_label(PrivacyPolicyText.GAME, 44, COLOR_HEADING))
+	box.add_child(_label(PrivacyPolicyText.GAME, 48, COLOR_HEADING))
 	box.add_child(_label("Effective date: %s" % PrivacyPolicyText.EFFECTIVE_DATE, FONT_META, COLOR_DIM))
 	box.add_child(_label("Last updated: %s" % PrivacyPolicyText.LAST_UPDATED, FONT_META, COLOR_DIM))
 	box.add_child(_label("Publisher: %s" % PrivacyPolicyText.PUBLISHER, FONT_META, COLOR_BODY))
@@ -40,7 +40,7 @@ func _build_meta() -> Control:
 func _build_section(section: Dictionary) -> Control:
 	var panel := _panel()
 	var box := panel.get_child(0) as VBoxContainer
-	box.add_child(_label(section["heading"], 42, COLOR_HEADING))
+	box.add_child(_label(section["heading"], 48, COLOR_HEADING))
 	var rule := ColorRect.new()
 	rule.color = Color(0.28, 0.72, 0.95, 0.45)
 	rule.custom_minimum_size = Vector2(0, 2)

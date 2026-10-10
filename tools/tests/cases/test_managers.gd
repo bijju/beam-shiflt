@@ -295,6 +295,28 @@ func test_grid_manager_helpers() -> void:
 	grid.queue_free()
 
 
+func test_safe_area_insets_for_ios_and_android() -> void:
+	ok(SafeAreaMargin.uses_os_safe_area("Android"))
+	ok(SafeAreaMargin.uses_os_safe_area("iOS"), "iPhone notch / Dynamic Island / home indicator must widen the margins")
+	ok(not SafeAreaMargin.uses_os_safe_area("Windows"))
+	ok(not SafeAreaMargin.uses_os_safe_area("macOS"))
+	# iPhone 15 Pro: 1179x2556 px, top inset 59 pt (x3) = 177 px, bottom 34 pt = 102 px; canvas 1080 wide.
+	var real := Vector2(1179, 2556)
+	var safe := Rect2i(0, 177, 1179, 2556 - 177 - 102)
+	var ins := SafeAreaMargin.compute_insets(real, safe, Vector2(1080, 2340))
+	near(ins.position.x, 0.0)
+	near(ins.position.y, 177.0 * 1080.0 / 1179.0, 0.01, "top inset in canvas px")
+	near(ins.size.y, 102.0 * 1080.0 / 1179.0, 0.01, "bottom inset in canvas px")
+	ok(ins.position.y > 150.0 and ins.position.y < 170.0)
+	# landscape-style side insets map to left/right
+	var side := SafeAreaMargin.compute_insets(Vector2(2556, 1179), Rect2i(177, 0, 2556 - 177 - 177, 1179), Vector2(2556, 1179))
+	near(side.position.x, 177.0)
+	near(side.size.x, 177.0)
+	# no usable report -> zero insets, never a crash or a negative margin
+	eq(SafeAreaMargin.compute_insets(Vector2.ZERO, Rect2i(), Vector2(1080, 1920)), Rect2())
+	eq(SafeAreaMargin.compute_insets(real, Rect2i(), Vector2(1080, 1920)), Rect2())
+
+
 func test_ui_helpers() -> void:
 	var margin := SafeAreaMargin.new()
 	runner.add_child(margin)

@@ -203,7 +203,7 @@ added via **"Draft Submission (N)"** (never "Create New Submission"). Before Pla
    `LevelManager` QA flag (CLAUDE.md release rules) — a gameplay decision, not done in this pass.
 3. AdMob ids via CI secrets (`stamp_store_config.sh` writes `config/ad_ids.local.json` + `[admob]` app ids; `USE_TEST_IDS` follows the build mode) only AFTER the public
    listing is linked in AdMob and test devices are registered. `AdConfig.config_problem()` must be "".
-4. Open item — **AD_ID permission**: the build carries `com.google.android.gms.permission.AD_ID` (from the Ads SDK). For a game
+4. **AD_ID permission** (2026-10-09: stripped in source by `addons/beamshift_export`, built-manifest check + Console declaration pending). Original open item: the build carries `com.google.android.gms.permission.AD_ID` (from the Ads SDK). For a game
    treating every player as a child, Families policy expects the advertising ID not to be transmitted; decide whether to strip the
    permission (manifest `tools:node="remove"` via a small export plugin) and answer Play's Advertising ID declaration to match.
 5. Settings layout on a real iPad (3:4 canvas is wider) and the store/cloud rows on real phones — MANUAL.

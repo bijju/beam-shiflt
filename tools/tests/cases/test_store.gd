@@ -123,3 +123,39 @@ func test_failure_and_pending() -> void:
 	eq(msgs[3][1], sm.MSG_PENDING)
 	b.state_changed.emit()
 	sm.queue_free()
+
+
+func test_unconfirmed_restore_keeps_verified_entitlement() -> void:
+	var sm := _store()
+	var b: Node = sm._backend
+	var msgs := watch(sm.purchase_finished)
+	SaveManager.set_entitlement(StoreConfig.NO_FORCED_ADS, true)
+	sm.restore_purchases()
+	b.ownership_known.emit(PackedStringArray(), false)  # StoreKit silence / timeout
+	ok(sm.owns_no_forced_ads(), "unconfirmed never revokes")
+	eq(msgs[0][0], true)
+	eq(msgs[0][1], sm.MSG_RESTORE_KEPT)
+	ok(not sm.is_busy())
+	# nothing owned locally + unconfirmed: plain "nothing found"
+	SaveManager.set_entitlement(StoreConfig.NO_FORCED_ADS, false)
+	sm.restore_purchases()
+	b.ownership_known.emit(PackedStringArray(), false)
+	eq(msgs[1][1], sm.MSG_NOTHING)
+	sm.queue_free()
+
+
+func test_restore_failed_reason_keeps_entitlement_and_frees_busy() -> void:
+	var sm := _store()
+	var b: Node = sm._backend
+	var msgs := watch(sm.purchase_finished)
+	SaveManager.set_entitlement(StoreConfig.NO_FORCED_ADS, true)
+	sm.restore_purchases()
+	b.purchase_failed.emit("restore_failed")
+	eq(msgs[0][1], sm.MSG_RESTORE_FAILED)
+	ok(sm.owns_no_forced_ads())
+	ok(not sm.is_busy())
+	# a late authoritative answer after the failure still applies (delayed callback) without a popup
+	b.ownership_known.emit(PackedStringArray([StoreConfig.NO_FORCED_ADS]), true)
+	eq(msgs.size(), 1)
+	ok(sm.owns_no_forced_ads())
+	sm.queue_free()

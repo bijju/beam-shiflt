@@ -1575,3 +1575,37 @@ Details: `DECISIONS.md` D125, `PROCEDURAL_GENERATION.md` section 21.
 - Selector+Phase from 2401, Selector+Fusion from 2601, all three from 2801; Phase from 701, Selector from 2001, Fusion from 401; Medium (switch/gate) starts at Level 50. Introduction windows (first 3 levels of an introducing band) stay isolated.
 - **Tutorial unlocks (never hard gates)**: Fusion 380, Phase 680, Selector 1980 (`LevelManager`); saves that earned a pack under the old 150/1900 keep it. T40+ / a new mechanic still need an explicit request.
 - Level editor palette intentionally NOT extended for Phase (see D125). QA flags are unchanged and still must be reviewed before production; no APK/AAB was built for V6.
+
+
+## Tile Information legend rules (D127, 2026-10-09)
+
+- **The INFO button (`%InfoButton`, top HUD) opens `TileInfoPopup`, built from `GridManager.level_data` at open time** - never cache a legend, never keep a per-level tile list. `TileInfoRegistry` (`scripts/ui/tile_info_registry.gd`) is the ONE place that maps `TileType` -> name/description/preview scene; a NEW `TileType` MUST get a `DEFINITIONS` entry, an `ORDER` slot and a `PREVIEW_SCENES` entry in the same change (`test_tile_info.gd` fails otherwise). Descriptions must match `LaserSystem.simulate()` exactly.
+- **Previews are the real tile scenes, made inert** (`mouse_filter = IGNORE`, no signals, no `GridManager`). Never add legend-only art or a second beam model. The popup is modal, game.gd keeps exactly one instance as its last child, and it must stay out of moves/orientations/hint/save/ad state. Any new Back/cancel handler order: legend first (see `game.gd._notification`).
+
+## VFX-3/4/5 rules (D130)
+
+- Beam flow, completion celebration and rotation feedback are cosmetic overlays under `GridManager` fed from `_last_result`; never feed them back into simulation, moves, saves, hints, ads or the generator, and gate every one on `VfxSettings`.
+- **Never scale/rotate a tile node for feedback** (it holds the hitbox): `RotationFeedbackFX` is a separate overlay, one per cell, restarted on repeat taps.
+- **The celebration must fit inside `game.gd`'s `LEVEL_COMPLETE_DELAY`** (it must never delay the popup or save/progression) and a Target's halo must start after its own VFX-1/2 effect.
+
+## Save durability rule (RC Phase 1, D131)
+
+- **`SaveManager.save_game()` is the only writer of `user://savegame.json`** and must stay tmp, verify, backup-copy, rename; never open `SAVE_PATH` for WRITE elsewhere. `load_game()` recovers primary, tmp, `.bak`, keeps unreadable bytes in `.corrupt`, and never silently resets recoverable progress. Test fixtures that delete the save must delete all four files.
+- **AD_ID**: both permissions are currently merged in by the ad SDK; the documented recommendation is to strip them for release (export plugin or CI, not the gitignored `android/`), pending owner approval. See `RELEASE_READINESS_ANDROID.md` "AD_ID review".
+
+## Android AD_ID rule (RC Phase 2, 2026-10-09)
+
+- **Both `android.permission.AD_ID` and `com.google.android.gms.permission.AD_ID` are stripped from every Android export by the tracked export plugin `addons/beamshift_export/` (`tools:node="remove"`).** Never rely on the gitignored `android/` template for this. Do not disable AdMob or change `AdConfig.CHILD_DIRECTED`. After any ad-SDK bump, inspect the built merged manifest (`aapt2 dump permissions`); the privacy policy section 5 and the Play Console Advertising-ID answer ("No") depend on it. Test: `test_android_manifest.gd`.
+
+## iOS rules (2026-10-09, D132)
+- **iOS work is audit/fix-by-source unless the owner asks for a build.** The proven CI lane (`ios-appstore` in `release.yml`, run 36924049624) is not to be replaced; change it only for a verified defect.
+- **Safe-area insets apply on Android AND iOS** (`SafeAreaMargin.uses_os_safe_area()`); never re-gate them to Android. Desktop keeps the baseline margin.
+- **AdMob failures must be diagnosable**: keep the `AdBackendAdMob` plugin-presence preflight, `domain/code` error text and `[Ads]` consent logs. Do not claim an iOS ad root cause without a device log.
+- **Sign in with Apple**: cancel = ASAuthorizationError 1001 (`PlatformAccount.is_apple_cancel`); the plugin `full_name` is a Dictionary. Still unverified on a device.
+- **StoreKit (godot-store-kit v1.5.0)**: `purchase(id, [])`; the plugin emits `purchased_transactions` before `purchase_complete(0)`; refunds do not arrive as `revoked_transactions`. Details in `RELEASE_READINESS_IOS.md`.
+
+
+## iOS V1 rules (D133, 2026-10-10)
+- **iOS V1 targets iPhone only; native iPad support is deferred.** `export_presets.cfg` iOS `application/targeted_device_family` must stay `0` (guarded by `test_ios_config.gd`); do not change it, the bundle id or signing without being asked.
+- **StoreKit: silence is never evidence of non-ownership.** `store_kit_backend.gd` reports a restore with no entitlement event as unconfirmed (non-authoritative) and failures as `restore_failed`; only an explicit `revoked_transactions` item revokes. iOS refunds are undetectable with godot-store-kit v1.5.0 (accepted, B21); do not reintroduce a clock-based revocation. Details: `RELEASE_READINESS_IOS.md`, `DECISIONS.md` D133.
+- The AdMob init watchdog (`AdConfig.INIT_WATCHDOG_SECONDS`) is diagnostic only. The historical iPhone ad failure is unexplained; never claim it fixed without a device `[Ads]` log.

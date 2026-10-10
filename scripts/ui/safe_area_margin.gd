@@ -1,10 +1,10 @@
 class_name SafeAreaMargin
 extends MarginContainer
 ## Outer safe-margin for a top-level screen: a baseline minimum padding on
-## every platform, widened on Android by the real display safe-area inset
-## (notches, camera cutouts, rounded corners, gesture-nav areas) when the
-## OS reports one. See ARCHITECTURE.md ("Safe area handling") for the
-## limits of this approach and why it's gated to Android specifically.
+## every platform, widened on Android and iOS by the real display safe-area
+## inset (notches, Dynamic Island, camera cutouts, rounded corners, gesture/
+## home-indicator areas) when the OS reports one. See ARCHITECTURE.md ("Safe
+## area handling") and uses_os_safe_area() for why desktop is excluded.
 
 ## -1.0 (default) uses UIConstants.BASELINE_MARGIN for BOTH axes,
 ## unchanged from before either field existed - every menu screen's
@@ -65,7 +65,8 @@ func _update_margins() -> void:
 	var top := maxf(vertical + top_margin_extra, 0.0)
 	var bottom := maxf(vertical + bottom_margin_extra, 0.0)
 
-	if OS.get_name() == "Android":
+	var os_insets := uses_os_safe_area()
+	if os_insets:
 		var insets := _get_android_safe_insets()
 		left = maxf(left, insets.position.x)
 		right = maxf(right, insets.size.x)
@@ -77,7 +78,7 @@ func _update_margins() -> void:
 			bottom = maxf(bottom, insets.size.y)
 
 	if _hud_overhang_top > 0.0 or _hud_overhang_bottom > 0.0:
-		if OS.get_name() != "Android":
+		if not os_insets:
 			top = UIConstants.GAMEPLAY_TOP_VISIBLE_GAP
 			bottom = UIConstants.GAMEPLAY_BOTTOM_VISIBLE_GAP
 	if _hud_overhang_top > 0.0 or _hud_overhang_bottom > 0.0:
@@ -98,26 +99,31 @@ func _update_margins() -> void:
 	add_theme_constant_override("margin_bottom", int(bottom))
 
 
+## Platforms whose DisplayServer reports a real display safe area: Android (cutouts, gesture bars) and iOS
+## (notch, Dynamic Island, home indicator - UIView.safeAreaInsets, in pixels like screen_get_size). Desktop's
+## meaning of get_display_safe_area() is not a hardware cutout, so it keeps the baseline margin only.
+## iOS used to fall through here (Android-only gate, D11): HUD plates then sat under the Dynamic Island.
+static func uses_os_safe_area(os_name: String = OS.get_name()) -> bool:
+	return os_name == "Android" or os_name == "iOS"
+
+
 ## Returns left/top insets in .position and right/bottom insets in .size,
 ## converted from real device pixels into this screen's own UI coordinate
 ## space. All-zero Rect2 if the OS reports no usable safe-area data (this
 ## is the "robust fallback" - callers always still apply BASELINE_MARGIN).
+## (Name kept from the Android-only era; it now serves iOS as well.)
 func _get_android_safe_insets() -> Rect2:
-	var real_screen_size: Vector2 = DisplayServer.screen_get_size()
-	var safe_area: Rect2i = DisplayServer.get_display_safe_area()
+	return compute_insets(DisplayServer.screen_get_size(), DisplayServer.get_display_safe_area(), get_viewport().get_visible_rect().size)
 
+
+## Pure conversion (testable without a device). `visible_size` is this screen's own visible size in the
+## project's UI coordinate space (not necessarily real device pixels, since the "canvas_items" stretch mode
+## scales rendering to fit the real screen); comparing it against the real screen size gives the actual
+## runtime conversion factor without assuming how the stretch scale was computed.
+static func compute_insets(real_screen_size: Vector2, safe_area: Rect2i, visible_size: Vector2) -> Rect2:
 	if real_screen_size.x <= 0.0 or real_screen_size.y <= 0.0 or safe_area.size.x <= 0 or safe_area.size.y <= 0:
 		return Rect2()
-
-	# This screen's own visible size is expressed in this project's UI
-	# coordinate space (not necessarily equal to real device pixels, since
-	# the "canvas_items" stretch mode scales rendering to fit the real
-	# screen while keeping layout math resolution-independent). Comparing
-	# it against the real screen size gives the actual runtime conversion
-	# factor without assuming how the stretch scale was computed.
-	var our_visible_size: Vector2 = get_viewport().get_visible_rect().size
-	var scale: float = our_visible_size.x / real_screen_size.x
-
+	var scale: float = visible_size.x / real_screen_size.x
 	var left: float = safe_area.position.x * scale
 	var top: float = safe_area.position.y * scale
 	var right: float = (real_screen_size.x - safe_area.end.x) * scale

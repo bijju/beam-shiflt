@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://scripts/ui/level_complete_popup.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/ui/safe_area_margin.gd" id="2"]
-[ext_resource type="Texture2D" path="res://assets/ui/level_complete/level_complete_star_gold.png" id="4"]
+[ext_resource type="Texture2D" path="res://assets/ui/level_complete/bs_star_gold_hd.png" id="4"]
 [ext_resource type="Script" path="res://scripts/ui/hslice_texture.gd" id="9"]
 [ext_resource type="Texture2D" path="res://assets/ui/level_complete/level_complete_result_badge.png" id="10"]
 [ext_resource type="Texture2D" path="res://assets/ui/level_complete/level_complete_stats_panel.png" id="11"]

@@ -33,7 +33,10 @@ func _ready() -> void:
 
 	for button in [_next_button, _campaign_button, _retry_button, _tutorial_select_button]:
 		button.pressed.connect(AudioManager.play_ui_button_press)
-	BeamUI.bind_dialog_button_fonts(self, [_next_button, _campaign_button, _retry_button, _tutorial_select_button])
+	# NEXT / RETRY / SELECT are art buttons with baked labels (no font); only the T10 PLAY button is text.
+	BeamUI.bind_dialog_button_fonts(self, [_campaign_button])
+	for button in [_next_button, _retry_button, _tutorial_select_button]:
+		BeamButtonGlow.attach(button)
 
 
 ## `is_final`: true for T10 - shows CAMPAIGN instead of NEXT TUTORIAL,

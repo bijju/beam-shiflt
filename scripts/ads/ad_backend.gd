@@ -63,6 +63,12 @@ func discard_interstitial() -> void:
 	pass
 
 
+## The caller gave up on an in-flight load ("rewarded" / "interstitial"): allow a fresh
+## request now and swallow the old request's late failure callback (a late success is kept).
+func abandon_load(_kind: String) -> void:
+	pass
+
+
 ## Empties everything the SDK still holds for us (AdManager._exit_tree). Idempotent.
 func release() -> void:
 	pass

@@ -30,6 +30,20 @@ func test_star_counts_and_badge_text() -> void:
 	p.queue_free()
 
 
+func test_star_pivots_centered_before_reveal() -> void:
+	var p := await _popup()
+	for st in [1, 2, 3]:
+		p.show_result(8, st, true, 7, false, false, true, 10, 24)
+		for s in p._stars:
+			ok(s.size.x > 0.0 and s.pivot_offset.is_equal_approx(s.size * 0.5), "%d-star pivot centred (%s of %s)" % [st, s.pivot_offset, s.size])
+		p.skip_presentation()
+		for s in p._stars:
+			eq(s.rotation, 0.0, "final rotation 0")
+			eq(s.scale, Vector2.ONE, "final scale 1")
+			ok(s.pivot_offset.is_equal_approx(s.size * 0.5))
+	p.queue_free()
+
+
 func test_hint_capped_two_star_shows_note_and_two_stars() -> void:
 	var p := await _popup()
 	p.show_result(8, 2, true, -1, false, true, true, 10, 24)

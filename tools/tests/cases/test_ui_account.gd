@@ -189,6 +189,36 @@ func test_ios_apple_flow() -> void:
 	s.queue_free()
 
 
+func test_apple_cancel_and_name_shapes_from_the_real_plugin() -> void:
+	# GodotApplePlugins emits Error.localizedDescription; ASAuthorizationError.canceled is code 1001.
+	ok(PlatformAccount.is_apple_cancel("The operation couldn't be completed. (com.apple.AuthenticationServices.AuthorizationError error 1001.)"))
+	ok(PlatformAccount.is_apple_cancel("The user canceled the request"))
+	ok(PlatformAccount.is_apple_cancel("Operation Cancelled"))
+	ok(not PlatformAccount.is_apple_cancel("The operation couldn't be completed. (com.apple.AuthenticationServices.AuthorizationError error 1000.)"))
+	ok(not PlatformAccount.is_apple_cancel("boom"))
+	PlatformAccount.platform = PlatformAccount.Platform.IOS
+	PlatformAccount.busy = true
+	PlatformAccount._on_apple_failed("The operation couldn't be completed. (com.apple.AuthenticationServices.AuthorizationError error 1001.)")
+	eq(PlatformAccount.last_message, "", "a user cancel shows no error")
+	ok(not PlatformAccount.busy)
+	# fullName is a Dictionary in the real plugin (PersonNameComponents.toGodotDictionary).
+	eq(PlatformAccount._name_from({"given_name": "Ada", "family_name": "Lovelace", "nickname": "x"}), "Ada Lovelace")
+	eq(PlatformAccount._name_from({"given_name": "Ada"}), "Ada")
+	eq(PlatformAccount._name_from({}), "")
+	eq(PlatformAccount._name_from(null), "")
+	var cred := FakeAppleCredential.new()
+	cred.full_name = {"given_name": "Grace", "family_name": "Hopper"}
+	PlatformAccount.connected = false
+	PlatformAccount.display_name = ""
+	PlatformAccount._on_apple_completed(cred)
+	ok(PlatformAccount.connected)
+	eq(PlatformAccount.display_name, "Grace Hopper")
+	# Apple returns the name only on the first authorization: a later nameless credential keeps it.
+	PlatformAccount.connected = false
+	PlatformAccount._on_apple_completed(FakeAppleCredential.new())
+	eq(PlatformAccount.display_name, "Grace Hopper")
+
+
 func test_sign_in_is_optional_and_offline_safe() -> void:
 	var online := InternetManager.is_online
 	InternetManager.is_online = false

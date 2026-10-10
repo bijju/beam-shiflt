@@ -15,7 +15,7 @@ const PUBLISHER := "MACLEPRO INC"
 const DEVELOPER := "4 Sagez Studios Pvt. Ltd."
 const EMAIL := "sage@maclepro.in"
 const EFFECTIVE_DATE := "3 October 2026"
-const LAST_UPDATED := "3 October 2026"
+const LAST_UPDATED := "9 October 2026"
 
 const SECTIONS := [
 	{
@@ -81,7 +81,7 @@ const SECTIONS := [
 				"Interstitial ads: full-screen ads that can appear at eligible natural breaks between levels, not while you are solving a puzzle, and never during the tutorials. The No Forced Ads purchase removes them.",
 			],
 			"Because the audience of BeamShift includes children, BeamShift treats every ad request as child-directed for every player, regardless of the age range selected on Android. Each request is tagged as child-directed and as coming from a user under the age of consent, and limited to a general audience (maximum content rating G). The selected age range is not used for advertising, and BeamShift does not enable personalised or adult-targeted ads. Ads are therefore not personalised using your interests, and BeamShift does not show a tracking-permission prompt or use the iOS advertising identifier for tracking.",
-			"To deliver and protect ads, Google's advertising software may process technical information from your device, such as your IP address (from which an approximate location can be inferred), device and operating-system details, app information, and how an ad performed, and may use identifiers for purposes such as limiting how often an ad is shown, measurement and fraud prevention. BeamShift's own code does not read the Android advertising ID, and Google's documentation states that the Android advertising ID is not transmitted with ad requests tagged as child-directed. The Android app does include the standard advertising-ID permission that Google's ad software declares. This processing is carried out by Google as described in Google's policies. BeamShift does not receive this information.",
+			"To deliver and protect ads, Google's advertising software may process technical information from your device, such as your IP address (from which an approximate location can be inferred), device and operating-system details, app information, and how an ad performed, and may use identifiers for purposes such as limiting how often an ad is shown, measurement and fraud prevention. BeamShift's own code does not read the Android advertising ID, and Google's documentation states that the Android advertising ID is not transmitted with ad requests tagged as child-directed. The Android app is built without the advertising-ID permission, so Android does not provide the advertising ID to the app or to Google's ad software (it returns a string of zeros instead). This processing is carried out by Google as described in Google's policies. BeamShift does not receive this information.",
 			"Where required, Google's consent tool (User Messaging Platform) may be shown at start-up. If a Privacy Options button appears in Settings, you can use it to review your advertising choices. On Android you can also reset or delete your advertising ID in your device's Google settings.",
 		],
 	},

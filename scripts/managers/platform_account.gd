@@ -158,12 +158,7 @@ func _on_apple_completed(credential: Object) -> void:
 	if credential == null or not credential.has_method("get_identity_token"):
 		_fail("Sign in with Apple failed. Please try again.")
 		return
-	var name_text := ""
-	var full_name: Variant = credential.get("full_name")
-	if full_name != null and typeof(full_name) == TYPE_OBJECT:
-		var given: Variant = full_name.get("given_name")
-		var family: Variant = full_name.get("family_name")
-		name_text = ("%s %s" % [given if given != null else "", family if family != null else ""]).strip_edges()
+	var name_text := _name_from(credential.get("full_name"))
 	# Apple only returns the name on the FIRST authorization; keep a previously stored one.
 	if name_text == "":
 		name_text = display_name
@@ -174,11 +169,32 @@ func _on_apple_completed(credential: Object) -> void:
 	changed.emit()
 
 
-## Apple reports cancellation through the same failed signal (message heuristic, unverified
-## on a real device): a cancel is not an error to show.
+## The plugin's `full_name` is a Dictionary (GodotApplePlugins PersonNameComponents.toGodotDictionary:
+## given_name / family_name ...); an object exposing the same properties is accepted too.
+static func _name_from(full_name: Variant) -> String:
+	var given: Variant = null
+	var family: Variant = null
+	if typeof(full_name) == TYPE_DICTIONARY:
+		given = full_name.get("given_name")
+		family = full_name.get("family_name")
+	elif typeof(full_name) == TYPE_OBJECT and full_name != null:
+		given = full_name.get("given_name")
+		family = full_name.get("family_name")
+	return ("%s %s" % [given if given != null else "", family if family != null else ""]).strip_edges()
+
+
+## The plugin reports cancellation through the same failed signal, with Error.localizedDescription as
+## the message. Apple's cancel is ASAuthorizationError.canceled = code 1001, whose description is
+## "...AuthorizationError error 1001." (no word "cancel"); both spellings count. Not device-verified.
+static func is_apple_cancel(error_message: String) -> bool:
+	var lower := error_message.to_lower()
+	return lower.contains("cancel") or lower.contains("error 1001") or lower.contains("code=1001")
+
+
+## Apple reports cancellation through the same failed signal: a cancel is not an error to show.
 func _on_apple_failed(error_message: String) -> void:
 	_set_busy(false)
-	if error_message.to_lower().contains("cancel"):
+	if is_apple_cancel(error_message):
 		last_message = ""
 		changed.emit()
 		return
