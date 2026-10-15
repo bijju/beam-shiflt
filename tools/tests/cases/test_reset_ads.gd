@@ -59,19 +59,16 @@ func _use_free_reset(game: Node) -> void:
 	eq(game.moves_used, 0)
 
 
-func test_back_button_matches_settings_art() -> void:
+func test_back_button_is_native_hud_button() -> void:
 	GameManager.start_procedural_level(3)
 	await frames(4)
 	var game := current_scene()
 	var back: Button = game._back_button
-	ok(back is SettingsArtButton, "gameplay Back is the Settings art button")
-	eq(back.art.resource_path, "res://assets/ui/settings/bs_btn_settings_back.png")
-	ok(not back.has_node("BackIcon"), "round runtime icon no longer used")
-	ok(back.size.x >= 96 and back.size.y >= 96, "large touch target kept")
-	for c in back.get_children():
+	ok(back is HudButton, "gameplay Back is the native Design-1 HUD button")
+	eq(back.glyph.kind, "back")
+	ok(back.size.x >= 96 and back.size.y >= 96, "large touch target kept: %s" % back.size)
+	for c in back.find_children("*", "Control", true, false):
 		ok(c.mouse_filter == Control.MOUSE_FILTER_IGNORE, "visual child ignores input")
-	var art: TextureRect = back.get_child(0)
-	ok(art.size.x > 0 and absf(art.size.x / art.size.y - 2171.0 / 724.0) < 0.01, "art not stretched")
 	ok(back.pressed.is_connected(game._on_back_pressed), "back callback connected")
 	var top: Control = game.get_node("SafeMargin/Layout/TopBar")
 	var lvl: Label = game.get_node("%LevelLabel")
@@ -110,8 +107,8 @@ func test_second_reset_asks_then_reward_resets() -> void:
 	var texts: Array[String] = []
 	for n in game._reset_dialog.find_children("*", "Label", true, false):
 		texts.append(n.text)
-	ok(texts.has("RESET LEVEL?") and texts.has("Watch a short ad to reset this level?"))
-	eq(game._reset_dialog._cancel_button.accessibility_name, "CANCEL")
+	ok(texts.has("RESET MOVES") and texts.has(HintAdDialog.RESET_CHOICE_BODY))
+	eq(game._reset_dialog._close_button.accessibility_name, "Close")
 	eq(game._reset_dialog._watch_button.accessibility_name, "WATCH AD")
 	eq(fake.rewarded_shows, 0, "no ad before WATCH AD")
 	eq(game.moves_used, 1, "nothing reset yet")
@@ -141,7 +138,7 @@ func test_cancel_does_not_reset() -> void:
 	_tap_one(game)
 	game._on_reset_pressed()
 	await frames(2)
-	game._reset_dialog._cancel_button.pressed.emit()
+	game._reset_dialog._close_button.pressed.emit()
 	await frames(3)
 	ok(game._reset_dialog == null)
 	eq(game.moves_used, 1)
@@ -173,7 +170,8 @@ func test_no_reward_or_failure_does_not_reset() -> void:
 		reset_scene()
 
 
-func test_ad_not_available_shows_notice_and_never_resets() -> void:
+func test_ad_not_available_disables_watch_ad_and_never_resets() -> void:
+	SaveManager.gems = 0
 	var pair := await _ad_game()
 	var game: Node = pair[0]
 	_use_free_reset(game)
@@ -181,9 +179,14 @@ func test_ad_not_available_shows_notice_and_never_resets() -> void:
 	AdManager._rewarded_ready = false
 	game._on_reset_pressed()
 	await frames(2)
-	ok(game._reset_dialog != null and game._reset_dialog.info_only)
-	ok(game._reset_dialog._watch_button == null, "no WATCH AD without an ad")
-	game._reset_dialog._cancel_button.pressed.emit()
+	var dlg: HintAdDialog = game._reset_dialog
+	ok(dlg != null and not dlg.info_only)
+	ok(dlg._watch_button.disabled and dlg._gems_button.disabled, "both options disabled")
+	ok(dlg._status_label.text.contains("No ad is available"), "clear message")
+	dlg._watch_button.pressed.emit()
+	await frames(2)
+	ok(game._reset_dialog == dlg, "disabled option does nothing")
+	dlg._close_button.pressed.emit()
 	await frames(2)
 	eq(game.moves_used, 1)
 	eq(game._reset_count, 1)
@@ -220,7 +223,7 @@ func test_pause_restart_shares_the_allowance() -> void:
 	game._on_reset_pressed()
 	await frames(2)
 	ok(game._reset_dialog != null, "bottom RESET now needs the ad")
-	game._reset_dialog._cancel_button.pressed.emit()
+	game._reset_dialog._close_button.pressed.emit()
 	await frames(2)
 	game._on_pause_pressed()
 	game._on_pause_restart_pressed()
@@ -350,7 +353,7 @@ func test_reset_dialog_respects_internet_blocker() -> void:
 	var dlg: HintAdDialog = game._reset_dialog
 	InternetManager.is_online = false
 	dlg._watch_button.pressed.emit()
-	dlg._cancel_button.pressed.emit()
+	dlg._close_button.pressed.emit()
 	game._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await frames(2)
 	eq(fake.rewarded_shows, 0)

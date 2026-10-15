@@ -1,0 +1,106 @@
+{
+  "summary": {
+    "mode": "supabase",
+    "runs": 5,
+    "burst_failures": 0,
+    "max_immediate_wall_s": 0.09,
+    "max_immediate_connect_s": 0.06
+  },
+  "runs": [
+    {
+      "run": 1,
+      "restart_cmd_s": 0.97,
+      "first_select_after_restart_s": 0.22,
+      "burst_immediately": {
+        "connected": 50,
+        "errors": [],
+        "wall_s": 0.09,
+        "p50_connect_s": 0.03,
+        "max_connect_s": 0.06
+      },
+      "burst_warm": {
+        "connected": 50,
+        "errors": [],
+        "wall_s": 0.09,
+        "p50_connect_s": 0.05,
+        "max_connect_s": 0.06
+      }
+    },
+    {
+      "run": 2,
+      "restart_cmd_s": 0.47,
+      "first_select_after_restart_s": 0.22,
+      "burst_immediately": {
+        "connected": 50,
+        "errors": [],
+        "wall_s": 0.08,
+        "p50_connect_s": 0.03,
+        "max_connect_s": 0.05
+      },
+      "burst_warm": {
+        "connected": 50,
+        "errors": [],
+        "wall_s": 0.09,
+        "p50_connect_s": 0.03,
+        "max_connect_s": 0.04
+      }
+    },
+    {
+      "run": 3,
+      "restart_cmd_s": 0.46,
+      "first_select_after_restart_s": 0.24,
+      "burst_immediately": {
+        "connected": 50,
+        "errors": [],
+        "wall_s": 0.09,
+        "p50_connect_s": 0.03,
+        "max_connect_s": 0.05
+      },
+      "burst_warm": {
+        "connected": 50,
+        "errors": [],
+        "wall_s": 0.09,
+        "p50_connect_s": 0.03,
+        "max_connect_s": 0.04
+      }
+    },
+    {
+      "run": 4,
+      "restart_cmd_s": 0.47,
+      "first_select_after_restart_s": 0.21,
+      "burst_immediately": {
+        "connected": 50,
+        "errors": [],
+        "wall_s": 0.09,
+        "p50_connect_s": 0.03,
+        "max_connect_s": 0.05
+      },
+      "burst_warm": {
+        "connected": 50,
+        "errors": [],
+        "wall_s": 0.09,
+        "p50_connect_s": 0.03,
+        "max_connect_s": 0.06
+      }
+    },
+    {
+      "run": 5,
+      "restart_cmd_s": 0.48,
+      "first_select_after_restart_s": 0.24,
+      "burst_immediately": {
+        "connected": 50,
+        "errors": [],
+        "wall_s": 0.09,
+        "p50_connect_s": 0.03,
+        "max_connect_s": 0.05
+      },
+      "burst_warm": {
+        "connected": 50,
+        "errors": [],
+        "wall_s": 0.09,
+        "p50_connect_s": 0.03,
+        "max_connect_s": 0.04
+      }
+    }
+  ]
+}

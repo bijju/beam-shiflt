@@ -1,0 +1,88 @@
+{
+  "concurrent_identical_10": {
+    "credits": 1,
+    "duplicates_returned": 9,
+    "errors": 0
+  },
+  "concurrent_identical_2": {
+    "credits": 1,
+    "duplicates_returned": 1,
+    "errors": 0
+  },
+  "concurrent_identical_50": {
+    "credits": 1,
+    "duplicates_returned": 49,
+    "errors": 0
+  },
+  "cross_account_race_app_store": {
+    "accounts_per_round": 10,
+    "double_credits": 0,
+    "rounds": 15
+  },
+  "cross_account_race_google_play": {
+    "accounts_per_round": 10,
+    "double_credits": 0,
+    "rounds": 15
+  },
+  "db_connections_seen_during_load": {
+    "max_active_backends": 16,
+    "workers": 16
+  },
+  "environment": {
+    "cpu_count": 32,
+    "note": "single local node, loopback, default tuning",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "postgres": "16.9 (EDB portable, Windows x64)",
+    "python": "3.14.8"
+  },
+  "fulfil_latency_sequential_warm_connection": {
+    "max_ms": 5.48,
+    "n": 300,
+    "p50_ms": 0.61,
+    "p95_ms": 0.89
+  },
+  "killed_lock_holder_retry_wait_s": 1.12,
+  "new_connection_overhead_scram": {
+    "max_ms": 89.19,
+    "n": 20,
+    "p50_ms": 84.64,
+    "p95_ms": 89.19
+  },
+  "repeated_rounds_50x10": {
+    "credits": 10,
+    "requests": 500,
+    "rounds": 10
+  },
+  "throughput_distinct_wallets": {
+    "errors": 0,
+    "latency": {
+      "max_ms": 15.95,
+      "n": 640,
+      "p50_ms": 3.06,
+      "p95_ms": 4.65
+    },
+    "seconds": 1.31,
+    "txn_per_s": 489.4,
+    "txns": 640,
+    "workers": 16
+  },
+  "throughput_single_contended_wallet": {
+    "errors": 0,
+    "latency": {
+      "max_ms": 50.54,
+      "n": 640,
+      "p50_ms": 9.39,
+      "p95_ms": 27.16
+    },
+    "seconds": 1.59,
+    "txn_per_s": 403.5,
+    "txns": 640,
+    "workers": 16
+  },
+  "wallet_read_latency_rpc": {
+    "max_ms": 0.81,
+    "n": 500,
+    "p50_ms": 0.08,
+    "p95_ms": 0.2
+  }
+}

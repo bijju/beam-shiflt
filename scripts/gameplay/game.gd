@@ -15,21 +15,23 @@ extends Control
 @onready var _complete_popup = %LevelCompletePopup
 @onready var _pause_menu = %PauseMenu
 @onready var _back_button: Button = %BackButton
-@onready var _reset_button: Button = %ResetButton
+@onready var _reset_button: HudButton = %ResetButton
 @onready var _pause_button: Button = %PauseButton
 @onready var _info_button: Button = %InfoButton
 ## Tile Information legend: at most one instance, rebuilt from the loaded level every time it opens.
 var _tile_info_popup: TileInfoPopup = null
+## Gem Shop (M1) while open; a Hint/Reset dialog that sent the player here stays alive underneath, suspended.
+var _gem_shop: GemShop = null
 ## Phase 3 (Procedural Generator V1) - QA-only, see LevelManager.
 ## SHOW_PROCEDURAL_QA_NEXT_BUTTON's own doc comment for exactly what this
 ## does and does not touch.
 @onready var _qa_next_button: Button = %QANextButton
 ## Global Hint System (D97): the shared HUD Hint button + one HintManager per game scene.
-@onready var _hint_button: Button = %HintButton
+@onready var _hint_button: HudButton = %HintButton
 var _hint: HintManager
 ## Hint attention pulse: one reusable halo layer and at most one live Tween (killed before every replacement).
-@onready var _hint_icon: TextureRect = %HintButton/HintIcon
-var _hint_glow: TextureRect
+@onready var _hint_icon: HudIcon = _hint_button.glyph
+var _hint_glow: HudIcon
 var _hint_attention_tween: Tween
 var _hint_pulse_active := false
 var _hint_ad_open := false
@@ -97,11 +99,13 @@ var _procedural_generator_version: int = ProceduralLevelGenerator.GENERATOR_VERS
 ## unchanged whether or not this scene instance has shown Era 2 content
 ## before (Reset/Next Level/Next Tutorial reuse the same scene instance,
 ## they don't reload game.tscn - see GameManager).
-const DEFAULT_GAMEPLAY_BACKGROUND := preload("res://assets/backgrounds/gameplay/bs_bg_gameplay.png")
+const DEFAULT_GAMEPLAY_BACKGROUND := preload("res://assets/backgrounds/BS_BG_TechOrange_01.png")
+## Pre-Orange-Tech room background, kept (unreferenced) for easy rollback.
+const LEGACY_GAMEPLAY_BACKGROUND_PATH := "res://assets/backgrounds/gameplay/bs_bg_gameplay.png"
 const DEFAULT_HUD_TOP := preload("res://assets/ui/hud/bs_hud_top_portrait.png")
 const DEFAULT_HUD_BOTTOM := preload("res://assets/ui/hud/bs_hud_bottom_portrait.png")
-const DEFAULT_TOP_BAR_ASPECT := 6.0
-const DEFAULT_BOTTOM_BAR_ASPECT := 5.2
+const DEFAULT_TOP_BAR_ASPECT := 7.9
+const DEFAULT_BOTTOM_BAR_ASPECT := 8.0
 
 
 func _ready() -> void:
@@ -129,9 +133,7 @@ func _ready() -> void:
 	_hint.hint_shown.connect(_on_hint_granted)
 	_hint_button.pressed.connect(_on_hint_pressed)
 	_build_hint_glow()
-	# Back is a flat icon (no frame), so the frame-shaped glow would draw a stray square.
-	for b: Button in [_hint_button, _reset_button, _pause_button, _info_button]:
-		BeamButtonGlow.attach(b)
+	_build_gem_chip()
 	AdManager.rewarded_opened.connect(_on_ad_rewarded_opened)
 	AdManager.rewarded_closed.connect(_on_ad_rewarded_closed)
 	_qa_next_button.text = "+%d" % LevelManager.PROCEDURAL_QA_JUMP_AMOUNT
@@ -192,6 +194,9 @@ func _notification(what: int) -> void:
 		return
 	if _reset_ad_pending:
 		return
+	if is_instance_valid(_gem_shop):
+		_gem_shop.request_back()
+		return
 	if _tile_info_popup != null:
 		_tile_info_popup.request_close()
 		return
@@ -210,7 +215,7 @@ func _notification(what: int) -> void:
 
 
 func _on_pause_pressed() -> void:
-	if _complete_popup.visible or _tutorial_complete_popup.visible or is_inside_tree() == false:
+	if _complete_popup.visible or _tutorial_complete_popup.visible or is_inside_tree() == false or is_instance_valid(_gem_shop):
 		return
 	get_tree().paused = true
 	AudioManager.play_ui_popup()
@@ -454,6 +459,33 @@ func _update_hud_edge_overhang() -> void:
 		_bottom_bar.custom_minimum_size.y * UIConstants.HUD_BOTTOM_ART_PAD_FRACTION
 	)
 
+## Gem balance sits in the top-right slot ABOVE the moves counter (the slot is input-transparent and clear of Back,
+## the level label and the Info button). Shown only where gems exist: not in tutorials or editor playtest.
+const GEM_CHIP_TOP_INSET := 16.0
+const GEM_CHIP_HEIGHT := 50.0
+
+
+func _build_gem_chip() -> void:
+	var slot: Control = _moves_label.get_parent()
+	_moves_label.anchor_top = 0.54
+	var chip := GemBalanceChip.new()
+	chip.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	chip.anchor_bottom = 0.0
+	chip.offset_left = 0.0
+	chip.offset_right = 0.0
+	# Drop clear of the header's top neon border (~11 px at 720 wide); canvas units scale with the stretch, and the
+	# bar is aspect-locked to the width, so this tracks every portrait resolution.
+	# Fixed canvas height (not anchor-proportional): it must end above the moves label at the smallest bar height.
+	chip.offset_top = GEM_CHIP_TOP_INSET
+	chip.offset_bottom = GEM_CHIP_TOP_INSET + GEM_CHIP_HEIGHT
+	chip.visible = not GameManager.is_tutorial_mode and not GameManager.is_editor_playtest
+	slot.add_child(chip)
+	chip.shop_requested.connect(_open_gem_shop)
+	# Informational gem prices on Hint / Reset follow the same rule (nothing is spent by pressing the button itself).
+	_hint_button.cost = GemEconomy.HINT_COST if chip.visible else -1
+	_reset_button.cost = GemEconomy.RESET_COST if chip.visible else -1
+
+
 func _update_moves_label() -> void:
 	_moves_label.text = "MOVES: %d" % moves_used
 
@@ -507,6 +539,8 @@ func _on_level_solved() -> void:
 	# Presentation-only inputs for LevelCompletePopup (-1 = unknown/hidden); never fed back into scoring.
 	var target_moves := -1
 	var level_number := -1
+	# Gems Economy: -1 = this session pays no gems (no reward row); 0 = already paid before; > 0 = paid just now.
+	var gems_awarded := -1
 	# Era 2: must be read BEFORE record_campaign_level_result() below
 	# marks this level completed, or "first time completing Level 100"
 	# could never be detected (a replay would look identical to the
@@ -559,6 +593,7 @@ func _on_level_solved() -> void:
 			SaveManager.record_procedural_best_moves(procedural_level_number, _procedural_generator_version, moves_snapshot)
 			best_moves = SaveManager.get_procedural_best_moves(procedural_level_number, _procedural_generator_version)
 			SaveManager.record_procedural_level_result(procedural_level_number)
+			gems_awarded = SaveManager.award_level_gems(SaveManager.procedural_gem_key(procedural_level_number, _procedural_generator_version), GemEconomy.LEVEL_REWARD)
 			if procedural_level_number >= LevelManager.get_procedural_level_count():
 				SaveManager.clear_procedural_resume() # Level 4000 is final: its solved board is never resumed
 			AdManager.register_completion(procedural_level_number)
@@ -568,6 +603,7 @@ func _on_level_solved() -> void:
 		target_moves = StarScoring.authoritative_optimal(LevelManager.get_campaign_level(current_level_id))
 		level_number = current_level_id
 		SaveManager.record_campaign_level_result(current_level_id, moves_snapshot, stars, LevelManager.get_campaign_level_count())
+		gems_awarded = SaveManager.award_level_gems(SaveManager.campaign_gem_key(current_level_id), GemEconomy.LEVEL_REWARD)
 		has_next = current_level_id < LevelManager.get_campaign_level_count()
 		best_moves = SaveManager.get_campaign_best_moves(current_level_id)
 
@@ -578,6 +614,7 @@ func _on_level_solved() -> void:
 	_completion_pending = false
 	AudioManager.play_level_complete()
 	_complete_popup.show_result(moves_snapshot, stars, has_next, best_moves, era_transition, _hint_used_this_attempt and show_stars, show_stars, target_moves, level_number)
+	_complete_popup.show_gem_reward(gems_awarded, SaveManager.gems)
 
 
 func _on_reset_pressed() -> void:
@@ -605,7 +642,7 @@ func _reset_needs_ad() -> bool:
 
 
 func _request_reset() -> void:
-	if _reset_dialog != null or _reset_ad_pending:
+	if _reset_dialog != null or _reset_ad_pending or is_instance_valid(_gem_shop):
 		return
 	if not _reset_needs_ad():
 		_perform_reset()
@@ -614,11 +651,10 @@ func _request_reset() -> void:
 		return
 	if AdManager.is_showing():
 		return
-	if not AdManager.is_rewarded_ready():
+	var ad_ready := AdManager.is_rewarded_ready()
+	if not ad_ready:
 		AdManager.load_rewarded()
-		_open_reset_dialog("AD NOT AVAILABLE", "Please try again shortly.", true)
-		return
-	_open_reset_dialog(HintAdDialog.RESET_TITLE, HintAdDialog.RESET_BODY, false)
+	_open_reset_dialog(HintAdDialog.RESET_TITLE, HintAdDialog.RESET_CHOICE_BODY, false, true, ad_ready)
 
 
 func _perform_reset() -> void:
@@ -626,14 +662,33 @@ func _perform_reset() -> void:
 	_load_current_level(true)
 
 
-func _open_reset_dialog(title: String, body: String, info_only: bool) -> void:
+func _open_reset_dialog(title: String, body: String, info_only: bool, with_gems := false, ad_ready := true) -> void:
 	_reset_dialog = HintAdDialog.new()
 	_reset_dialog.title_text = title
 	_reset_dialog.body_text = body
 	_reset_dialog.info_only = info_only
+	if with_gems:
+		_reset_dialog.gem_cost = GemEconomy.RESET_COST
+		_reset_dialog.gem_balance = SaveManager.gems
+		_reset_dialog.ad_available = ad_ready
 	add_child(_reset_dialog)
 	_reset_dialog.cancelled.connect(_close_reset_dialog)
 	_reset_dialog.confirmed.connect(_on_reset_ad_confirmed)
+	_reset_dialog.gems_confirmed.connect(_on_reset_gems_confirmed)
+	_reset_dialog.get_gems_requested.connect(_open_gem_shop.bind(_reset_dialog))
+
+
+## Gems path: the spend is persisted first (spend_gems refuses on a short balance or a failed write), the reset is
+## synchronous, so the player is charged exactly once and only for a reset that then happens. No ad is involved.
+func _on_reset_gems_confirmed() -> void:
+	_close_reset_dialog()
+	if _reset_ad_pending or not SaveManager.spend_gems(GemEconomy.RESET_COST):
+		if SaveManager.can_afford_gems(GemEconomy.RESET_COST):
+			_open_reset_dialog("COULD NOT RESET", "Your gems were not spent. Please try again.", true)
+		else:
+			_open_reset_dialog("NOT ENOUGH GEMS", "You need %d gems to reset this level." % GemEconomy.RESET_COST, true)
+		return
+	_perform_reset()
 
 
 func _close_reset_dialog() -> void:
@@ -645,9 +700,11 @@ func _close_reset_dialog() -> void:
 func _on_reset_ad_confirmed() -> void:
 	_close_reset_dialog()
 	_reset_ad_pending = true
+	_reset_button.disabled = true
 	var status := AdManager.show_rewarded_action(_on_reset_ad_result)
 	if status != "started":
 		_reset_ad_pending = false
+		_reset_button.disabled = false
 		if status == "not_ready":
 			_open_reset_dialog("AD NOT AVAILABLE", "Please try again shortly.", true)
 
@@ -655,6 +712,7 @@ func _on_reset_ad_confirmed() -> void:
 ## granted is true ONLY from the reward callback; closed-without-reward and failure both leave the board alone.
 func _on_reset_ad_result(granted: bool) -> void:
 	_reset_ad_pending = false
+	_reset_button.disabled = false
 	if granted and is_inside_tree():
 		_perform_reset()
 		_rewarded_this_level = true # keep the no-back-to-back-full-screen-ads rule; counters are untouched
@@ -872,7 +930,7 @@ func _refresh_hint_button() -> void:
 
 
 func _on_hint_pressed() -> void:
-	if _complete_popup.visible or _tutorial_complete_popup.visible:
+	if _complete_popup.visible or _tutorial_complete_popup.visible or is_instance_valid(_gem_shop):
 		return
 	AudioManager.play_ui_button_press()
 	_hint_attention_restart()
@@ -884,35 +942,20 @@ func _on_hint_pressed() -> void:
 # The Button, its container and the board are never touched, so no layout or touch target moves.
 
 func _build_hint_glow() -> void:
-	_hint_glow = TextureRect.new()
-	_hint_glow.texture = _hint_icon.texture
-	_hint_glow.expand_mode = _hint_icon.expand_mode
-	_hint_glow.stretch_mode = _hint_icon.stretch_mode
-	_hint_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hint_glow.set_anchors_preset(Control.PRESET_CENTER)
-	_hint_glow.offset_left = _hint_icon.offset_left
-	_hint_glow.offset_top = _hint_icon.offset_top
-	_hint_glow.offset_right = _hint_icon.offset_right
-	_hint_glow.offset_bottom = _hint_icon.offset_bottom
-	_hint_glow.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_hint_glow.grow_vertical = Control.GROW_DIRECTION_BOTH
-	var half := Vector2(_hint_icon.offset_right - _hint_icon.offset_left, _hint_icon.offset_bottom - _hint_icon.offset_top) * 0.5
-	_hint_glow.pivot_offset = half
-	# Solid-colour silhouette (texture alpha only): multiplying the blue icon by gold would come out muddy.
-	var sh := Shader.new()
-	sh.code = "shader_type canvas_item;
-render_mode blend_add;
-uniform vec3 glow_color : source_color;
-void fragment() { COLOR = vec4(glow_color, COLOR.a); }"
-	var mat := ShaderMaterial.new()
-	mat.shader = sh
-	mat.set_shader_parameter("glow_color", Vector3(UIConstants.HINT_GLOW_COLOR.r, UIConstants.HINT_GLOW_COLOR.g, UIConstants.HINT_GLOW_COLOR.b))
+	# An additive gold copy of the native icon, parented to the icon so it follows the icon's own scale pulse.
+	_hint_glow = HudIcon.new()
+	_hint_glow.kind = _hint_icon.kind
+	_hint_glow.color = UIConstants.HINT_GLOW_COLOR
+	_hint_glow.halo = false
+	_hint_glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	_hint_glow.material = mat
-	_hint_glow.modulate = Color(UIConstants.HINT_GLOW_COLOR, 0.0)
+	_hint_glow.modulate.a = 0.0
 	_hint_glow.visible = false
-	_hint_icon.get_parent().add_child(_hint_glow)
-	_hint_icon.get_parent().move_child(_hint_glow, _hint_icon.get_index())
-	_hint_icon.pivot_offset = half
+	_hint_icon.add_child(_hint_glow)
+	_hint_glow.resized.connect(func() -> void: _hint_glow.pivot_offset = _hint_glow.size * 0.5)
+	_hint_icon.resized.connect(func() -> void: _hint_icon.pivot_offset = _hint_icon.size * 0.5)
 
 
 func _hint_attention_stop() -> void:
@@ -962,7 +1005,7 @@ func _apply_hint_pulse(k: float) -> void:
 	var s := lerpf(1.0, UIConstants.HINT_ATTENTION_SCALE, k)
 	_hint_icon.scale = Vector2(s, s)
 	_hint_glow.visible = k > 0.001
-	_hint_glow.scale = Vector2.ONE * s * lerpf(1.0, UIConstants.HINT_GLOW_SCALE, k)
+	_hint_glow.scale = Vector2.ONE * lerpf(1.0, UIConstants.HINT_GLOW_SCALE, k)
 	_hint_glow.modulate.a = UIConstants.HINT_GLOW_ALPHA * k
 
 
@@ -1016,23 +1059,59 @@ func _configure_hint_permission() -> void:
 
 
 func _hint_permission(hm: HintManager) -> void:
-	if _hint_dialog != null:
-		return # a disclosure is already open: never a second dialog or ad
-	if AdManager.is_showing() or not AdManager.is_rewarded_ready():
-		_start_rewarded_hint(hm) # no ad would start: nothing to disclose (busy / not-ready feedback is unchanged)
+	if _hint_dialog != null or _hint_ad_open or _reset_dialog != null or _reset_ad_pending or _tile_info_popup != null:
+		return # a popup/ad is already up: never a second dialog, charge or ad
+	if AdManager.is_showing():
 		return
+	if hm.get_hint_candidate() == null:
+		hm.grant_hint() # nothing to reveal: emits hint_unavailable, no dialog and no charge
+		return
+	var ad_ready := AdManager.is_rewarded_ready()
+	if not ad_ready:
+		AdManager.load_rewarded()
 	_hint_dialog = HintAdDialog.new()
+	_hint_dialog.gem_cost = GemEconomy.HINT_COST
+	_hint_dialog.gem_balance = SaveManager.gems
+	_hint_dialog.ad_available = ad_ready
 	add_child(_hint_dialog) # last child: above the HUD, popups and pause menu
 	_hint_dialog.cancelled.connect(_close_hint_dialog)
 	_hint_dialog.confirmed.connect(func() -> void:
 		_close_hint_dialog()
 		_start_rewarded_hint(hm))
+	_hint_dialog.gems_confirmed.connect(func() -> void:
+		_close_hint_dialog()
+		_on_hint_gems_confirmed(hm))
+	_hint_dialog.get_gems_requested.connect(_open_gem_shop.bind(_hint_dialog))
+
+
+## Gems path: the candidate is re-checked, the spend is persisted first (spend_gems refuses on a short balance or a
+## failed write) and the grant is synchronous, so the player is charged exactly once and only for a Hint that shows.
+func _on_hint_gems_confirmed(hm: HintManager) -> void:
+	if hm.get_hint_candidate() == null:
+		hm.grant_hint()
+		return
+	if not SaveManager.spend_gems(GemEconomy.HINT_COST):
+		if SaveManager.can_afford_gems(GemEconomy.HINT_COST):
+			_open_hint_notice("COULD NOT SPEND GEMS", "Your gems were not spent. Please try again.")
+		else:
+			_open_hint_notice("NOT ENOUGH GEMS", "You need %d gems for a hint." % GemEconomy.HINT_COST)
+		return
+	hm.grant_hint()
+
+
+func _open_hint_notice(title: String, body: String) -> void:
+	_hint_dialog = HintAdDialog.new()
+	_hint_dialog.title_text = title
+	_hint_dialog.body_text = body
+	_hint_dialog.info_only = true
+	add_child(_hint_dialog)
+	_hint_dialog.cancelled.connect(_close_hint_dialog)
 
 
 ## INFO button: opens the legend for the tiles of the level currently on the board. Refused while another
 ## modal/flow is up. Opening/closing touches no gameplay state (moves, orientations, hint, ads).
 func _open_tile_info() -> void:
-	if _tile_info_popup != null or _hint_dialog != null or _reset_dialog != null or _reset_ad_pending:
+	if _tile_info_popup != null or _hint_dialog != null or _reset_dialog != null or _reset_ad_pending or is_instance_valid(_gem_shop):
 		return
 	if _complete_popup.visible or _tutorial_complete_popup.visible or _pause_menu.visible or _completion_pending:
 		return
@@ -1043,6 +1122,31 @@ func _open_tile_info() -> void:
 	_tile_info_popup.setup(_grid.level_data)
 	add_child(_tile_info_popup) # last child: above the HUD, popups and pause menu
 	_tile_info_popup.closed.connect(_close_tile_info)
+
+
+## Gem Shop entry points: the HUD "+" (source == null) and GET GEMS inside a Hint/Reset dialog (source = that dialog,
+## suspended while the shop is up and restored, with a refreshed balance only, when it closes).
+func _open_gem_shop(source: HintAdDialog = null) -> void:
+	if GemShop.is_open() or _complete_popup.visible or _tutorial_complete_popup.visible or _pause_menu.visible:
+		return
+	if _completion_pending or _reset_ad_pending or _hint_ad_open or AdManager.is_showing():
+		return
+	if source == null and (_tile_info_popup != null or _hint_dialog != null or _reset_dialog != null):
+		return
+	var shop := GemShop.open(self)
+	if shop == null:
+		return
+	_gem_shop = shop
+	if source != null:
+		source.set_suspended(true)
+	shop.closed.connect(_on_gem_shop_closed.bind(source))
+
+
+func _on_gem_shop_closed(source: HintAdDialog) -> void:
+	_gem_shop = null
+	if is_instance_valid(source):
+		source.set_suspended(false)
+		source.refresh_balance(SaveManager.gems)
 
 
 func _close_tile_info() -> void:

@@ -1,0 +1,8 @@
+# S4: generated/local-only. Never commit.
+supabase/functions/.env
+.secrets/
+supabase/.temp/
+supabase/.branches/
+__pycache__/
+*.pyc
+*.log

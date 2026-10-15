@@ -153,7 +153,12 @@ size_flags_vertical = 0
 theme_override_constants/separation = 0
 alignment = 1
 
-[node name="ContinueButton" type="Button" parent="SafeMargin/Root/ButtonGroup"]
+[node name="PrimaryStack" type="VBoxContainer" parent="SafeMargin/Root/ButtonGroup"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="ContinueButton" type="Button" parent="SafeMargin/Root/ButtonGroup/PrimaryStack"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
@@ -162,7 +167,7 @@ script = ExtResource("8")
 art = ExtResource("9")
 content_rect = Rect2(0.0151, 0.1393, 0.9698, 0.7368)
 
-[node name="PlayButton" type="Button" parent="SafeMargin/Root/ButtonGroup"]
+[node name="PlayButton" type="Button" parent="SafeMargin/Root/ButtonGroup/PrimaryStack"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
@@ -171,7 +176,7 @@ script = ExtResource("8")
 art = ExtResource("10")
 content_rect = Rect2(0.0148, 0.1511, 0.9704, 0.7143)
 
-[node name="TutorialButton" type="Button" parent="SafeMargin/Root/ButtonGroup"]
+[node name="TutorialButton" type="Button" parent="SafeMargin/Root/ButtonGroup/PrimaryStack"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
@@ -180,18 +185,19 @@ script = ExtResource("8")
 art = ExtResource("11")
 content_rect = Rect2(0.0148, 0.1497, 0.9704, 0.7170)
 
-[node name="FooterGap" type="Control" parent="SafeMargin/Root/ButtonGroup"]
+[node name="FooterGap" type="Control" parent="SafeMargin/Root/ButtonGroup/PrimaryStack"]
 unique_name_in_owner = true
 layout_mode = 2
+mouse_filter = 2
 custom_minimum_size = Vector2(0, 4)
 
-[node name="FooterRow" type="HBoxContainer" parent="SafeMargin/Root/ButtonGroup"]
+[node name="FooterRow" type="HBoxContainer" parent="SafeMargin/Root/ButtonGroup/PrimaryStack"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 4
 theme_override_constants/separation = 24
 
-[node name="AboutButton" type="Button" parent="SafeMargin/Root/ButtonGroup/FooterRow"]
+[node name="AboutButton" type="Button" parent="SafeMargin/Root/ButtonGroup/PrimaryStack/FooterRow"]
 unique_name_in_owner = true
 layout_mode = 2
 custom_minimum_size = Vector2(400, 134)
@@ -199,7 +205,7 @@ script = ExtResource("8")
 art = ExtResource("7")
 content_rect = Rect2(0.0193, 0.0732, 0.9581, 0.8439)
 
-[node name="SettingsButton" type="Button" parent="SafeMargin/Root/ButtonGroup/FooterRow"]
+[node name="SettingsButton" type="Button" parent="SafeMargin/Root/ButtonGroup/PrimaryStack/FooterRow"]
 unique_name_in_owner = true
 layout_mode = 2
 custom_minimum_size = Vector2(400, 134)

@@ -167,7 +167,9 @@ var _dim_overlay: TutorialDimOverlay
 var _highlight_position: Vector2i = Vector2i(-1, -1)
 ## Global Hint System (D97): a second, dim-free copy of the tutorial ring owned by
 ## HintManager via show_hint_cell()/clear_hint_cell(); never touches the tutorial highlight/dim.
-var _hint_node: TutorialHighlight
+var _hint_node: HintRing
+var _hint_tile: Control
+var _hint_tween: Tween
 var _hint_position: Vector2i = Vector2i(-1, -1)
 ## Animated arrow above the hinted cell; shown/hidden strictly together with _hint_node.
 var _hint_arrow: HintArrow
@@ -175,6 +177,7 @@ var _beam_line_pool: Array = [] # reused Line2D pairs, {glow, core}
 var _rotation_fx: Dictionary = {} # VFX-5: grid cell -> its single RotationFeedbackFX
 var _celebration: BoardCelebrationFX # VFX-4: at most one live completion celebration
 var _beam_flow: BeamFlowFX # VFX-3: one node animating flow dashes along every beam segment
+var _energy: TileEnergyFX # cyan edge glow + contact glow on cells the active beam traverses
 
 
 func _ready() -> void:
@@ -190,6 +193,11 @@ func _ready() -> void:
 	_tiles_root.mouse_filter = Control.MOUSE_FILTER_PASS
 	_tiles_root.name = "Tiles"
 	add_child(_tiles_root)
+
+	# Above the tiles (frame glow reads over the tile art), below the beams.
+	_energy = TileEnergyFX.new()
+	_energy.name = "TileEnergy"
+	add_child(_energy)
 
 	_beams_root = Control.new()
 	_beams_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -216,7 +224,7 @@ func _ready() -> void:
 	_highlight_node.visible = false
 	add_child(_highlight_node)
 
-	_hint_node = TutorialHighlight.new()
+	_hint_node = HintRing.new()
 	_hint_node.name = "HintHighlight"
 	_hint_node.visible = false
 	add_child(_hint_node)
@@ -235,6 +243,7 @@ func load_level(data: LevelData) -> void:
 	_clear_impact_fx()
 	_clear_celebration()
 	_clear_rotation_feedback()
+	_energy.clear_now()
 	last_tap_cell = Vector2i(-1, -1)
 	last_tap_accepted = false
 	last_tap_rejection_reason = ""
@@ -901,6 +910,7 @@ func _redraw_beams() -> void:
 	if _last_result.is_empty():
 		if _beam_flow != null:
 			_beam_flow.clear()
+		_update_energy()
 		return
 
 	for beam in _last_result["beams"]:
@@ -937,6 +947,50 @@ func _redraw_beams() -> void:
 
 	if _beam_flow != null:
 		_beam_flow.set_paths(flow_paths, cell_size)
+	_update_energy()
+
+
+## Every in-grid cell a beam segment passes through, expanded from the corner-only
+## segment points (consecutive points are axis-aligned). Pure read of a simulation
+## result - the same data _redraw_beams() draws - so it can never disagree with it.
+static func traversed_cell_paths(result: Dictionary) -> Array:
+	var paths: Array = []
+	if result.is_empty():
+		return paths
+	for beam in result["beams"]:
+		for segment in beam["segments"]:
+			var path: Array = []
+			for i in range(segment.size()):
+				var p: Vector2i = segment[i]
+				if i == 0:
+					path.append(p)
+					continue
+				var step := Vector2i((p - segment[i - 1]).sign())
+				var c: Vector2i = segment[i - 1]
+				while c != p and step != Vector2i.ZERO:
+					c += step
+					path.append(c)
+			paths.append(path)
+	return paths
+
+
+## A beam energizes a cell unless the beam is stopped there by a blocker, hazard or
+## closed gate (those follow their existing rules and are not "traversed").
+func _is_energizable(cell: Vector2i) -> bool:
+	if level_data == null or cell.x < 0 or cell.y < 0 or cell.x >= level_data.grid_width or cell.y >= level_data.grid_height:
+		return false
+	if _blocker_positions.has(cell) or _hazard_nodes.has(cell):
+		return false
+	if _gate_nodes.has(cell) and not _gate_nodes[cell].is_open:
+		return false
+	return true
+
+
+func _update_energy() -> void:
+	if _energy == null:
+		return
+	_energy.set_geometry(grid_origin, cell_size)
+	_energy.set_energy(traversed_cell_paths(_last_result), _is_energizable)
 
 
 ## Spawns one short LaserMirrorImpactFX per actual mirror reflection in the
@@ -1193,12 +1247,16 @@ func _clear_impact_fx() -> void:
 
 ## Global Hint System (D97): pulsing ring on ONE cell, no board dim, input-transparent.
 func show_hint_cell(pos: Vector2i) -> void:
+	_stop_hint_pulse()
 	_hint_position = pos
 	_hint_node.visible = true
+	_hint_node.restart_anim()
 	_position_hint()
+	_start_hint_pulse()
 
 
 func clear_hint_cell() -> void:
+	_stop_hint_pulse()
 	_hint_position = Vector2i(-1, -1)
 	if _hint_node != null:
 		_hint_node.visible = false
@@ -1217,6 +1275,40 @@ func _position_hint() -> void:
 	var cell_origin := grid_origin + Vector2(_hint_position.x, _hint_position.y) * cell_size
 	_hint_node.position = cell_origin - Vector2(TutorialHighlight.FOCUS_PADDING, TutorialHighlight.FOCUS_PADDING)
 	_hint_arrow.place(cell_origin + Vector2(cell_size * 0.5, 0.0), cell_size, TutorialHighlight.FOCUS_PADDING, 0.0)
+
+
+## Hint scale pulse on the tile's own Control, around its centre (100 -> 106 -> 97 -> 100 %, ~0.35 s per
+## cycle), looping until stopped by clear_hint_cell(). Position/size/hit area are untouched; the original scale is restored.
+func _start_hint_pulse() -> void:
+	for dict in [_orientable_nodes, _fusion_nodes, _selector_nodes, _phase_nodes]:
+		if dict.has(_hint_position):
+			_hint_tile = dict[_hint_position]
+			break
+	if _hint_tile == null or not is_instance_valid(_hint_tile):
+		_hint_tile = null
+		return
+	_hint_tile.pivot_offset = _hint_tile.size * 0.5
+	_hint_tween = create_tween().set_loops().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_hint_tween.tween_property(_hint_tile, "scale", Vector2(1.06, 1.06), 0.12)
+	_hint_tween.tween_property(_hint_tile, "scale", Vector2(0.97, 0.97), 0.14)
+	_hint_tween.tween_property(_hint_tile, "scale", Vector2.ONE, 0.09)
+
+
+func _stop_hint_pulse() -> void:
+	if _hint_tween != null and _hint_tween.is_valid():
+		_hint_tween.kill()
+	_hint_tween = null
+	if _hint_tile != null and is_instance_valid(_hint_tile):
+		_hint_tile.scale = Vector2.ONE
+	_hint_tile = null
+
+
+func get_hint_ring() -> HintRing:
+	return _hint_node
+
+
+func is_hint_pulsing() -> bool:
+	return _hint_tween != null and _hint_tween.is_valid() and _hint_tween.is_running()
 
 
 ## Dev/test view of the hint arrow (null before _ready).

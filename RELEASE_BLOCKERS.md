@@ -56,3 +56,11 @@ Detail: `RELEASE_READINESS_IOS.md` section "iOS final fixes + iPhone-only config
 - **B6 (iOS ads) unchanged: root cause still UNKNOWN.** Added an SDK-initialisation watchdog (30 s, diagnostic only) and a startup status line; still need an `[Ads]` device log.
 - **B22 (CI)**: proposal, not applied - add a `UIDeviceFamily == [1]` check to the IPA validation step (needs approval to touch the workflow).
 - **B1 (process) applies**: all of this is uncommitted; CI builds a commit.
+
+
+## Pre-build verification addendum (2026-10-10)
+- B1 (intended build not in git): **resolved in source** by commit 2056f64 (VFX, hint arrow, tile info, tests are tracked). Still uncommitted: `export_presets.cfg` (versionCode 10007), `assets/ui/amcient_amber/`, `run.bat`.
+- B13 (no VFX quality setting) re-confirmed open: no save field or Settings control for `VfxSettings`.
+- Open Android decisions: Play Console versionCode (10006 committed vs 10007 local), real Play Games Game ID, release/AAB merged-manifest AD_ID check.
+- iOS: `UIDeviceFamily == [1]` CI check verified by logic/mock only; first real IPA run must confirm. Not store-ready on either platform.
+- Tests: production 368 / 15,252 / 0 failed; internal-QA 42 / 281 / 0 failed (QA pass is intentionally a 5-file subset).

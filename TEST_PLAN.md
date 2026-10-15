@@ -7068,3 +7068,69 @@ MANUAL TEST REQUIRED on an Android device: real-time smoothness and frame time (
 
 ## RC Phase 1 (2026-10-09)
 AUTOMATED: save durability tests (`test_save_manager.gd`, 22 tests / 151 assertions); full production 323 / 15,013, QA 41 / 269, 0 failures. MANUAL TEST REQUIRED: kill-during-save and update-over-old-save on Android and iOS (DEVICE_TEST_MATRIX S1-S3).
+
+## Gems Economy (D134, 2026-10-10)
+AUTOMATED (`tools/tests/cases/test_gems.gd`, 27 tests): new wallet, earn/spend, no negative balance, duplicate/replay/restart reward prevention, balance cap, old-save migration, hostile loaded values, restart persistence, backup recovery consistency, truncated temp, failed-write rollback (spend refused, earned reward kept), NEW GAME keeps wallet+ledger, procedural + campaign rewards, tutorial excluded, HUD chip (value, follows wallet, no overlap with Back/Info/Level/Moves), two-option reset dialog (gems / ad / insufficient / ad unavailable / neither / failed write / rapid taps / cancelled+failed ad), No Forced Ads stays free, free contexts never touch gems, gem code platform-neutral.
+MANUAL TEST REQUIRED (Android + iPhone): gem chip legibility and safe-area on a notched phone; reset dialog layout at 720x1280 and 1080x2400 (three stacked rows + status line); Level Complete reward row fit; real rewarded ad -> reset; kill the app mid-reset and mid-completion; update over an old save.
+
+## Gem icon integration (2026-10-10)
+AUTOMATED (`test_gems.gd`, +2 tests): texture imports, transparent corner, <=256px & ~square, `GemIcon` is a TextureRect in HUD chip / reset dialog / level-complete row, reward text; missing texture logs an error and yields a blank icon. Production pass 397 tests / 15,413 assertions / 0 failed; internal-QA pass 42 / 281 / 0 failed.
+MANUAL TEST REQUIRED (Android + iPhone): icon sharpness/legibility at 38 px and 44 px on a real device, 720x1280 and 1080x2400, notch safe area.
+
+## Reset / Hint choice popups (D135, 2026-10-10)
+AUTOMATED (`test_gems.gd` +10, updated `test_families.gd`, `test_reset_ads.gd`, `test_ui_improvements.gd`): Hint popup choices + balance + gem icon, `HINT_COST`, USE GEMS charges once/persists/shows the arrow/rapid taps, insufficient gems, ad unavailable (watch disabled, gems work; both disabled, X works), X closes with no charge/ad/hint (Hint and Reset), WATCH AD never charges and reward/close/fail, Hint unavailable -> no dialog/no charge, failed save -> no charge/no hint, No Forced Ads reset stays free. Counts: see CURRENT_STATUS.md.
+MANUAL TEST REQUIRED (Android + iPhone): popup layout and X tap at 720x1280 and 1080x2400, safe area, disabled-state legibility, real rewarded ad -> Hint/Reset, gem Hint arrow.
+
+## Desktop UI parity / simulated ads (D136, 2026-10-10)
+
+AUTOMATED: `test_desktop_sim_ads.gd` (11 tests) - default desktop backend is the sim; mobile selection gate; Hint popup (HINT, balance, USE 20 GEMS, WATCH AD, X); paid Reset popup with first Reset free; gem spend; simulated reward resets/hints once and charges no gems; cancel/fail grant nothing; unavailable disables WATCH AD; Escape closes; No Forced Ads + tutorials stay free. Full run: production 419 tests / 15,514 assertions / 0 failed; internal-QA 42 / 281 / 0 failed.
+RENDERED (`tools/ui_shots/shoot.sh`, screens `desk_*`): 1080x1920 logical (720x1280 window) and 1080x2400 logical (540x1200 window): Hint, Reset, not-enough-gems state, Level Complete +10 gems, no clipping. MANUAL TEST REQUIRED: real mouse clicks; Escape in a real window (automated via a parsed `ui_cancel` action only); real AdMob on devices.
+
+## Design 1 gameplay HUD (D137, 2026-10-10)
+
+AUTOMATED: new `test_hud_design1.gd` (5 tests / 63 assertions: component types + shapes, informational prices (pressing Reset spends nothing), decoration input-transparent, >= 96 px touch targets, no HUD overlaps, board clear of both bars, prices hidden in tutorials, native Hint pulse halo); updated `test_reset_ads` (Back = HudButton) and `test_tile_info` (Info = circular HudButton). Full suite after the change: production 419 tests / 15,540 assertions / 0 failed / 0 script errors; internal-QA 42 / 281 / 0 failed (the new file was additionally run alone in the production pass only; `-Filter` skips the QA pass).
+RENDERED (`tools/ui_shots/shoot.sh`, screens game, game_tutorial, hint_ad_dialog, reset_ad_dialog, tile_info_small): 720x1280 window (= 1080x1920 logical) and 630x1400 (= 1080x2400 logical; the monitor caps windows near 1410 px tall so true 1080x1920/1080x2400 windows are not possible). Compared by eye against the Design 1 mockup - NOT a measured pixel diff.
+MANUAL TEST REQUIRED (Android + iPhone): real touch on Back/Info/Hint/Reset/Pause, notch/safe-area behaviour, glow legibility on real panels, QA `+50` placement in a QA build.
+
+## Orange Tech background + tile energy glow (2026-10-10, D138)
+
+AUTOMATED: `test_tile_energy.gd` 11 tests / 127 assertions. Full run: production 435 tests, 15,730 assertions, 1 failed (`test_gems.gd::test_hud_chip_shows_balance_without_overlap`, gem chip vs `%MovesLabel`, HUD-related and independent of this change); internal-QA 42 tests, 281 assertions, 0 failed. RENDERED (Windows, `ui_shots` screen `energy`): 540x960, 720x1280, 576x1280. MANUAL TEST REQUIRED: Android (low-end frame rate, REDUCED level), iPhone (additive blend + StyleBox shadow), glow brightness on a real screen.
+
+## Gem Shop M1 (D140, 2026-10-14)
+
+AUTOMATED: `test_gem_shop.gd` (18 tests / 209 assertions) - catalog, three entry points, navigation + Hint/Reset dialog survival, duplicate prevention, input blocking, Escape/Back, balance mirrors `SaveManager.gems`, mock success/cancel leave wallet/save file/StoreManager untouched, mobile has no simulation, source scan (no wallet writes/billing), HUD "+" no overlap. Full run: production 454 tests / 15,955 assertions / 0 failed, coverage 91.47% (internal-QA pass 42 / 281 / 0 failed, runs only its 5 default files).
+RENDERED (Windows, scratch driver = `ui_shots.gd` screens `shop_*`): 720x1280, 540x1200 (=1080x2400), 540x960 (=1080x1920) - shop from menu/gameplay/Hint, mock checkout, success, cancel, mobile-unavailable, HUD "+".
+MANUAL TEST REQUIRED (Android + iPhone): real touch on the HUD "+" (64x50 px hit area), SHOP button, GET GEMS, Back gesture, notch/safe area. No real billing exists yet.
+
+
+## Gem purchase architecture M2A (D142, 2026-10-14)
+
+AUTOMATED: `tools/tests/cases/test_gem_purchase.gd` (test doubles in `tools/tests/fakes/fake_gem_doubles.gd`; nothing reaches a store, SaveManager.gems or the save file). Coverage map to the M2A list: (1-3) catalog valid / gems mapping / duplicate + bad entries rejected; (4) unknown product refused at request, evidence and ledger; (5) transition table + refused illegal jump; (6) duplicate requests -> `busy`; (7) cancel / store failure; (8) pending never verifies or delivers; (9) verification timeout (real timer) + stale timer; (10) rejection; (11) duplicate store/verifier callbacks deliver once; (12) network-loss recovery, restart recovery from ledger round trip, crash after delivery before store completion, queueing; (13) ledger idempotency, hash-only proof, tamper/schema rejection; (14) mismatched product / transaction / foreign-key answers; (15) production defaults (unconfigured verifier + disabled sink) credit nothing, `SaveManager.gems` unchanged; (16) mock success = COMPLETED with no ledger/verify/deliver, and the existing `test_gem_shop.gd` file-state comparisons; (17) `StoreConfig` still sells only No Forced Ads, store/IAP scripts do not know the gem pipeline; (18) Hint 20 / Reset 30 / reward 10; (19) shop navigation via the unchanged `test_gem_shop.gd` + shop-close survival + serialised taps; (20) source scan: no billing calls, SDK singletons, HTTP, secrets or wallet access in the pipeline.
+RESULTS: production 482 tests / 16,428 assertions / 0 failed; internal-QA 42 / 281 / 0 failed; 0 SCRIPT ERROR.
+MANUAL: nothing new on device in M2A (no billing exists). Real purchase flows are MANUAL TEST REQUIRED in M3 (Play license testers) / M4 (StoreKit sandbox).
+
+
+## Gem Shop M2B backend architecture plan (D143, 2026-10-14)
+AUTOMATED: none run - documents only (no code changed, existing suites untouched). MANUAL: n/a.
+PLANNED (not created): acceptance tests per milestone are listed in `docs/GEM_SHOP_IMPLEMENTATION_ROADMAP.md`: concurrency tests for `fulfill_purchase`/`spend`, replay/idempotency, RLS deny-all CI check, migration (honest/tampered/interrupted/duplicate/two-device), outbox/offline, store recovery table (`GEM_SHOP_SECURITY_AND_RECOVERY.md` section 7), source scans keeping HTTP/secrets inside the wallet/verifier seams. Real purchase flows remain MANUAL TEST REQUIRED on devices (Play license testers / StoreKit sandbox).
+
+
+## Gem Shop M2B verification gate (D144, 2026-10-14)
+AUTOMATED: none run - documents only (no code changed; existing suites untouched). MANUAL: n/a.
+Verification evidence is in `docs/GEM_SHOP_M2B_VERIFICATION_REPORT.md`; nothing in it is a live proof. Added to the PLANNED M2C/M3/M4 test list (not created): Google dedupe-by-token with empty `orderId`; reject-and-`Orders:refund` path; server-side consume + `consumptionState` pre-check; RTDN Pub/Sub OIDC validation + `messageId` dedupe; Apple `REFUND_REVERSED` re-credit; Apple `appAccountToken` stability on a device; plugin spike proving a consumable transaction reaches the server before finish; 50-way concurrent fulfilment under Read Committed; pgTAP deny-all for `anon`/`authenticated` incl. function EXECUTE; recovery-code redemption rate limits; "no migration" / corroborated-ceiling migration cases. Real purchase flows remain MANUAL TEST REQUIRED on devices.
+
+## M2C-S spike tests (2026-10-14, dev-only, outside the Godot suites)
+
+`experiments/gem_backend_spike/`: `./scripts/pg.sh start` then `./.venv/Scripts/python.exe -m pytest -q` (~3.6 min, recreates local DB `gem_spike`). Result: 202 passed / 0 failed / 0 skipped (unit 29, atomic fulfilment 39, wallet+refunds 27, failure/recovery 12, Apple feasibility 13, performance 3, concurrency 15, security 64). Mutation check: dropping the Google token unique index, granting UPDATE on wallets to `authenticated`, and removing the wallet lock in `spend_gems` each fail the suite. **Not covered**: real Supabase stack, real stores, devices, backup/PITR/failover, isolation levels other than READ COMMITTED. Real purchase flows remain MANUAL TEST REQUIRED. The Godot production/internal-QA suites were not run (no game code changed).
+
+## Gem Shop M2C-S2.1 hardening suite (2026-10-14, experiment only, D147)
+`experiments/gem_backend_spike/s2/tests/test_s21_*.py` (54 tests: recovery 20, links 7, sessions 8, ratelimits 13, jwt 4, lockdown 2) against the real local Supabase stack. Matrix 2026-10-14: S2 HTTP+S2.1 150 passed / 2 skipped, lockdown phase 2 passed (`bash tools/lockdown_phase.sh`), S1 on Supabase PG17 202/202 (`supabase db reset` first, `SPIKE_TARGET=supabase`), S1 on PG16.9 202/202. Whole matrix: `bash s2/tools/run_matrix.sh`. Cold start: `tools/cold_start_probe.py`. **Not covered**: hosted Supabase, real store APIs, devices, JWT real-expiry wait, Godot suites (not run; no game code changed). Real purchase flows remain MANUAL TEST REQUIRED.
+
+## Gem Shop M2C-S3 staging acceptance plan (2026-10-14, PLAN ONLY - nothing run)
+`docs/GEM_SHOP_M2C_S3_TEST_PLAN.md` defines the hosted test matrix (Auth, signup bypass, JWT, sessions, RLS, privileged functions, Edge, recovery, rate limiting, transactions/concurrency, migration rollback, backup/restore, monitoring) and labels each row LOCAL-PASS / HOSTED / STORE / DEVICE / LEGAL. No hosted row has been executed. Local baseline unchanged: 556 passed, 0 failed (S2.1).
+
+## M2C-S4 staging-candidate backend tests (2026-10-14, D149) - LOCAL stack only
+Not part of the Godot suite and not run by `tools/tests/run_coverage.ps1`. Requires Docker Desktop + the git-ignored Supabase CLI (`experiments/gem_backend_spike/.tools`); stop the `s2` stack first (same ports).
+* **Original baseline (556)**: `bash experiments/gem_backend_spike/s4/tools/run_baseline.sh` (S2+S2.1 150 + 2 lockdown via `s2/tools/lockdown_phase.sh` + S1 202 on Supabase PG17 + 202 on PG16.9). Result 2026-10-14: 556 passed, 0 failed.
+* **S4 candidate (101)**: `cd experiments/gem_backend_spike/s4; supabase start; ../.venv/Scripts/python.exe -I tools/provision_local.py; supabase functions serve --env-file supabase/functions/.env &; ../.venv/Scripts/python.exe -m pytest tests`. Result: 101 passed (clean DB and repeat run). `test_s4_zz_rehearsal.py` is destructive by design and runs last.
+* MANUAL / hosted (NOT run): S3-SU-1..6, S3-JWT-1..7, gateway header measurement, pooler locks, hosted backup/restore, real store verification, device purchases, iOS consumables. Details: `docs/GEM_SHOP_M2C_S4_LOCAL_TEST_REPORT.md` section 4.

@@ -33,6 +33,10 @@ const MENU_SIDE_MARGIN := 40.0
 ## Nominal margin the logo/button sizes are derived from (kept so those sizes never change with the lift).
 const MENU_VERTICAL_MARGIN := 32.0
 const MAIN_BUTTON_WIDTH_FRACTION := 0.84
+## Visible edge-to-edge gap between the four primary plates and before the footer row, as a fraction of the plate width.
+const PRIMARY_GAP_FRACTION := 0.022
+## Floor for the flexible preview; the four equal-gap plates + footer take priority over preview height.
+const PREVIEW_MIN_HEIGHT_FRACTION := 0.12
 const PREVIEW_WIDTH_FRACTION := 0.86
 
 ## Matches Root's own theme_override_constants/separation in main_menu.tscn
@@ -48,6 +52,8 @@ const BOTTOM_BREATHING := 28.0
 @onready var _logo: TextureRect = %Logo
 @onready var _preview_frame: Control = %PreviewFrame
 @onready var _button_group: VBoxContainer = %ButtonGroup
+@onready var _primary_stack: VBoxContainer = %PrimaryStack
+@onready var _footer_gap: Control = %FooterGap
 @onready var _play_button: MenuArtButton = %PlayButton
 @onready var _continue_button: MenuArtButton = %ContinueButton
 @onready var _tutorial_button: MenuArtButton = %TutorialButton
@@ -63,6 +69,9 @@ const BOTTOM_BREATHING := 28.0
 ## QA/dev-only - see DECISIONS.md D85. Not part of the normal player-
 ## facing flow; visibility is gated in _ready() below.
 @onready var _qa_level_select_button: Button = %QALevelSelectButton
+## Gem Shop entry (M1), built in code so the shared scene's art buttons stay untouched. Sits under TUTORIAL.
+var _shop_button: ShopMenuButton
+var _gem_shop: GemShop = null
 
 
 func _ready() -> void:
@@ -72,6 +81,7 @@ func _ready() -> void:
 	_settings_button.pressed.connect(func() -> void: GameManager.go_to_settings())
 	_about_button.pressed.connect(func() -> void: GameManager.go_to_about())
 	_qa_level_select_button.pressed.connect(func() -> void: GameManager.go_to_level_select())
+	_build_shop_button()
 
 	# Centralized UI SFX (see AUDIO_SYSTEM.md): one extra signal connection
 	# per button, calling AudioManager directly - never a second navigation
@@ -162,7 +172,6 @@ func _layout_hero_elements() -> void:
 	var viewport_size := get_viewport().get_visible_rect().size
 	var safe_w := maxf(viewport_size.x - MENU_SIDE_MARGIN * 2.0, 1.0)
 	var safe_h := maxf(viewport_size.y - MENU_VERTICAL_MARGIN * 2.0, 1.0)
-	var sep := float(_button_group.get_theme_constant("separation"))
 	var root_sep := float(_button_group.get_parent().get_theme_constant("separation"))
 
 	# Three equal primary buttons (the QA/desktop extras below them are measured via the group's real height).
@@ -183,21 +192,67 @@ func _layout_hero_elements() -> void:
 	var footer_h := footer_w / minf(_about_button.art_aspect(), _settings_button.art_aspect())
 	_about_button.custom_minimum_size = Vector2(footer_w, footer_h)
 	_settings_button.custom_minimum_size = Vector2(footer_w, footer_h)
+	_shop_button.custom_minimum_size = Vector2(button_w, button_h)
+	_equalize_primary_gaps(Vector2(button_w, button_h), Vector2(footer_w, footer_h), safe_w * PRIMARY_GAP_FRACTION)
 	var group_h := _button_group.get_combined_minimum_size().y
 
 	var logo_h := minf(safe_w * LOGO_WIDTH_FRACTION / LOGO_ASPECT, safe_h * LOGO_HEIGHT_FRACTION)
 	var logo_w := logo_h * LOGO_ASPECT
 	_logo.custom_minimum_size = Vector2(logo_w, logo_h)
 
-	var gaps := root_sep * 2.0 + sep
+	var gaps := root_sep * 2.0
 	# Preview height is the flexible element: it gets whatever the REAL safe margins (incl. Android insets) leave,
 	# so the stack can never overflow the bottom edge. All other sizes derive from the nominal safe_h above.
 	var avail_h := viewport_size.y - float(_safe_margin.get_theme_constant("margin_top") + _safe_margin.get_theme_constant("margin_bottom"))
-	var preview_h := maxf(avail_h - logo_h - group_h - gaps, safe_h * 0.2 + LOGO_LIFT)
+	var preview_h := maxf(avail_h - logo_h - group_h - gaps, safe_h * PREVIEW_MIN_HEIGHT_FRACTION)
 	# The frame is exactly as wide as the primary buttons so both form one aligned column. The 5:6 board is never
 	# stretched: PreviewViewportContainer resizes its viewport to the frame and GridManager fits square cells,
 	# centring the board (side bands when the frame is wider than 5:6, top/bottom bands when taller).
 	_preview_frame.custom_minimum_size = Vector2(frame_w, preview_h)
+
+
+func _build_shop_button() -> void:
+	_shop_button = ShopMenuButton.new()
+	_shop_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_shop_button.pressed.connect(AudioManager.play_ui_button_press)
+	_shop_button.pressed.connect(_open_shop)
+	_primary_stack.add_child(_shop_button)
+	_primary_stack.move_child(_shop_button, _tutorial_button.get_index() + 1)
+
+
+## The four plates share one box size, but each PNG pads its painted frame by a slightly different amount. The stack's
+## single separation is the average padding correction, so every visible edge-to-edge gap equals `gap` (the footer
+## gap is exact). Separation is negative: plates overlap only their own transparent padding
+## (MenuArtButton._has_point keeps taps on the painted art).
+func _equalize_primary_gaps(box: Vector2, footer_box: Vector2, gap: float) -> void:
+	var plates: Array[MenuArtButton] = [_continue_button, _play_button, _tutorial_button, _shop_button]
+	var pad_sum := 0.0
+	for i in range(plates.size() - 1):
+		pad_sum += _pad_below(plates[i], box) + _pad_above(plates[i + 1], box)
+	var sep := roundf(gap - pad_sum / float(plates.size() - 1))
+	_primary_stack.add_theme_constant_override("separation", int(sep))
+	var last := plates[plates.size() - 1]
+	var footer_pad := _pad_below(last, box) + footer_pad_above(footer_box)
+	# FooterGap sits between two separations, so both are subtracted.
+	_footer_gap.custom_minimum_size = Vector2(0, maxf(gap - footer_pad - 2.0 * sep, 0.0))
+
+
+func _pad_below(b: MenuArtButton, box: Vector2) -> float:
+	return box.y - b.visible_rect_in(box).end.y
+
+
+func _pad_above(b: MenuArtButton, box: Vector2) -> float:
+	return b.visible_rect_in(box).position.y
+
+
+func footer_pad_above(footer_box: Vector2) -> float:
+	return minf(_about_button.visible_rect_in(footer_box).position.y, _settings_button.visible_rect_in(footer_box).position.y)
+
+
+func _open_shop() -> void:
+	if _confirm_layer != null or _busy or is_instance_valid(_gem_shop):
+		return
+	_gem_shop = GemShop.open(self)
 
 
 func _maybe_show_fusion_tutorial_nudge() -> void:
@@ -352,6 +407,10 @@ func _close_new_game_confirmation() -> void:
 ## before that setting existed.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if is_instance_valid(_gem_shop):
+			if not InternetManager.is_blocking():
+				_gem_shop.request_back()
+			return
 		if _confirm_layer != null:
 			if not InternetManager.is_blocking():
 				_close_new_game_confirmation() # Back on the popup = CANCEL

@@ -180,6 +180,7 @@ func test_hint_free_and_exhaustion() -> void:
 	GameManager.start_procedural_level(3)
 	var game := await _game()
 	ok(game._hint_button.visible)
+	game._hint.permission_provider = Callable() # the free-hint path (desktop now shows the popup like mobile)
 	var shown := watch(game._hint.hint_shown)
 	game._on_hint_pressed()
 	eq(shown.size(), 1)

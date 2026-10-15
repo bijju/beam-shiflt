@@ -1,0 +1,139 @@
+{
+  "after_logout": {
+    "claim": 403,
+    "fulfill": 401,
+    "get_wallet": 403,
+    "recovery_issue": 401,
+    "spend": 403
+  },
+  "cleanup_first_run": {
+    "purchase_verification_attempts": 1,
+    "rate_limit_counters": 1,
+    "recovery_attempts": 1,
+    "recovery_codes": 0
+  },
+  "db_restart_recovery_seconds": {
+    "total_s": 1.5,
+    "wait_stack_s": 0.9
+  },
+  "edge_backends_terminated_between_requests": 1,
+  "forged_hs256_random_session_id": {
+    "claim": 403,
+    "fulfill": 401,
+    "get_wallet": 403,
+    "recovery_issue": 401,
+    "spend": 403
+  },
+  "forged_hs256_without_session_id": {
+    "claim": 403,
+    "fulfill": 401,
+    "get_wallet": 403,
+    "recovery_issue": 401,
+    "spend": 403
+  },
+  "forged_token_matrix": {
+    "alg_none": {
+      "edge": 401,
+      "rest": 401
+    },
+    "empty": {
+      "edge": 401,
+      "rest": 401
+    },
+    "foreign_es256": {
+      "edge": 401,
+      "rest": 401
+    },
+    "foreign_es256_with_real_kid": {
+      "edge": 401,
+      "rest": 401
+    },
+    "garbage": {
+      "edge": 401,
+      "rest": 401
+    },
+    "truncated": {
+      "edge": 401,
+      "rest": 401
+    },
+    "wrong_audience": {
+      "edge": 401,
+      "rest": 401
+    }
+  },
+  "interrupted_recovery_backends_killed": 9,
+  "jwt_config": {
+    "claims": [
+      "aal",
+      "amr",
+      "app_metadata",
+      "aud",
+      "email",
+      "exp",
+      "iat",
+      "is_anonymous",
+      "iss",
+      "phone",
+      "role",
+      "session_id",
+      "sub",
+      "user_metadata"
+    ],
+    "has_kid": true,
+    "issued_alg": "ES256",
+    "jwks_algs": [
+      "ES256"
+    ],
+    "jwks_leaks_private_or_symmetric": false
+  },
+  "origin_hmac_reproduced_with_peppered_key_for_ip": true,
+  "postgrest_accepts_legacy_hs256_with_valid_sid": true,
+  "rate_limit_dimensions": {
+    "account": "issue 10/day, recovery successes 10/day, purchase attempts 60/h",
+    "global": "signup 300/h, recovery failures 200/h - circuit breaker, DoS trade-off accepted",
+    "install-id(client random uuid)": "signup 5/day - SOFT: forgeable/resettable, never the only control",
+    "origin(HMAC of last gateway XFF hop)": "signup 10/h, recovery failures 5/15min - shared NAT/CGNAT shares a bucket (accepted, tolerant limits)",
+    "session/uid": "recovery failures 10/h - independent of headers; a fresh account resets it (value-side caps cover)"
+  },
+  "recover_unknown_email_status": 200,
+  "recovery_8way_concurrent": [
+    200,
+    400,
+    400,
+    400,
+    400,
+    400,
+    429,
+    429
+  ],
+  "recovery_bruteforce_20way": {
+    "400": 5,
+    "429": 15
+  },
+  "register_30way_forged_headers": {
+    "200": 10,
+    "429": 20
+  },
+  "rehearsal_first_requests_after_reapply": "attempt 0: 503",
+  "retention_policy": {
+    "purchase_verification_attempts": "30 days, 0:00:00",
+    "rate_limit_counters": "2 days, 0:00:00",
+    "recovery_attempts": "30 days, 0:00:00",
+    "recovery_codes": "90 days, 0:00:00"
+  },
+  "signup_bypass_status": {
+    "anonymous_signup": 422,
+    "email_signup": 422,
+    "id_token_apple": 400,
+    "magiclink": 422,
+    "otp_create_user": 422,
+    "otp_default": 422,
+    "password_login_guess": 400,
+    "phone_otp": 400,
+    "phone_signup": 422,
+    "pkce_grant": 404,
+    "sso": 404,
+    "verify_random_token": 403,
+    "web3_grant": 422
+  }
+}

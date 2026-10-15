@@ -262,8 +262,8 @@ func test_hint_opens_disclosure_first() -> void:
 	var texts: Array[String] = []
 	for n in game._hint_dialog.find_children("*", "Label", true, false):
 		texts.append(n.text)
-	ok(texts.has("GET A HINT?") and texts.has("Watch a short ad to reveal the next move?"))
-	eq(game._hint_dialog._cancel_button.accessibility_name, "CANCEL")
+	ok(texts.has("HINT") and texts.has(HintAdDialog.HINT_BODY) and texts.has("USE %d GEMS" % GemEconomy.HINT_COST))
+	eq(game._hint_dialog._close_button.accessibility_name, "Close")
 	eq(game._hint_dialog._watch_button.accessibility_name, "WATCH AD")
 	eq(fake.rewarded_shows, 0, "no ad before WATCH AD")
 	eq(shown.size(), 0)
@@ -279,7 +279,7 @@ func test_cancel_shows_nothing() -> void:
 	var shown := watch(game._hint.hint_shown)
 	game._on_hint_pressed()
 	await frames(2)
-	game._hint_dialog._cancel_button.pressed.emit()
+	game._hint_dialog._close_button.pressed.emit()
 	await frames(3)
 	ok(game._hint_dialog == null)
 	eq(fake.rewarded_shows, 0)
@@ -308,7 +308,7 @@ func test_watch_ad_runs_existing_flow_once() -> void:
 	var dlg: HintAdDialog = game._hint_dialog
 	dlg._watch_button.pressed.emit()
 	dlg._watch_button.pressed.emit() # double tap
-	dlg._cancel_button.pressed.emit() # late cancel
+	dlg._close_button.pressed.emit() # late cancel
 	await frames(4)
 	eq(fake.rewarded_shows, 1, "exactly one rewarded ad")
 	eq(shown.size(), 1, "reward callback grants exactly one hint")
@@ -350,15 +350,24 @@ func test_no_reward_no_hint() -> void:
 		reset_scene()
 
 
-func test_not_ready_keeps_existing_feedback() -> void:
+func test_not_ready_disables_watch_ad_and_gives_no_free_hint() -> void:
+	SaveManager.gems = 0
 	var pair := await _ad_game()
 	var game: Node = pair[0]
 	AdManager._rewarded_ready = false
 	var shown := watch(game._hint.hint_shown)
 	game._on_hint_pressed()
 	await frames(2)
-	ok(game._hint_dialog == null, "no ad could start, so nothing to disclose")
+	var dlg: HintAdDialog = game._hint_dialog
+	ok(dlg != null and dlg._watch_button.disabled and dlg._gems_button.disabled, "both options disabled, X still works")
+	dlg._watch_button.pressed.emit()
+	dlg._gems_button.pressed.emit()
+	await frames(2)
 	eq(shown.size(), 0, "no free hint")
+	ok(game._hint_dialog == dlg)
+	dlg._close_button.pressed.emit()
+	await frames(2)
+	ok(game._hint_dialog == null)
 
 
 func test_free_contexts_have_no_disclosure() -> void:
@@ -406,7 +415,7 @@ func test_hint_disclosure_respects_internet_blocker() -> void:
 	var dlg: HintAdDialog = game._hint_dialog
 	_block()
 	dlg._watch_button.pressed.emit()
-	dlg._cancel_button.pressed.emit()
+	dlg._close_button.pressed.emit()
 	game._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await frames(2)
 	eq(fake.rewarded_shows, 0, "WATCH AD cannot fire under the blocker")
@@ -441,23 +450,21 @@ func test_dialog_buttons_use_the_art_texture_and_ignore_child_input() -> void:
 		d.info_only = info
 		runner.add_child(d)
 		await frames(2)
-		var buttons: Array = [d._cancel_button] if info else [d._cancel_button, d._watch_button]
+		eq(d._close_button.art.resource_path, "res://assets/ui/tile_info/bs_btn_tile_info_close.png", "same X as Tile Information")
+		var buttons: Array = [d._close_button, d._ok_button] if info else [d._close_button, d._watch_button]
 		for b: SettingsArtButton in buttons:
-			if info:
-				eq(b.art.resource_path, "res://assets/ui/dialogs/bs_btn_dialog_action.png")
-			else:
-				eq(b.label_text, "", "baked label: no second text drawn over the art")
 			ok(b.size.y >= UIConstants.MIN_TOUCH_TARGET, "touch target")
 			ok(b.get_global_rect().end.x <= d.get_viewport().get_visible_rect().size.x, "fully visible")
 			_art_children_ignore_input(b)
 		if info:
-			eq(d._cancel_button.label_text, "OK")
+			eq(d._ok_button.label_text, "OK")
+			eq(d._ok_button.art.resource_path, "res://assets/ui/dialogs/bs_btn_dialog_action.png")
 		else:
-			eq(d._cancel_button.art.resource_path, "res://assets/ui/ad_confirmation/bs_btn_ad_cancel.png")
+			eq(d._watch_button.label_text, "", "baked label: no second text drawn over the art")
 			eq(d._watch_button.art.resource_path, "res://assets/ui/ad_confirmation/bs_btn_watch_ad.png")
 		var got := watch(d.cancelled)
-		d._cancel_button.pressed.emit()
-		eq(got.size(), 1, "CANCEL/OK still emits cancelled")
+		d._close_button.pressed.emit()
+		eq(got.size(), 1, "X emits cancelled")
 		d.queue_free()
 	var d2 := HintAdDialog.new()
 	runner.add_child(d2)
@@ -465,5 +472,4 @@ func test_dialog_buttons_use_the_art_texture_and_ignore_child_input() -> void:
 	var conf := watch(d2.confirmed)
 	d2._watch_button.pressed.emit()
 	eq(conf.size(), 1, "WATCH AD still emits confirmed")
-	ok(d2._watch_button.base_modulate.v >= d2._cancel_button.base_modulate.v, "primary is at least as bright as secondary")
 	d2.queue_free()

@@ -48,7 +48,7 @@ game.gd / HintManager                     (no SDK calls anywhere in gameplay)
 ```
 
 `AdManager` is the 5th autoload: ad state (preloaded ads, cooldown, consent, the completion counter) must outlive every
-scene, so it meets the "earned autoload" bar of rule 6. On desktop/editor there is no ad platform: no backend, hints stay free.
+scene, so it meets the "earned autoload" bar of rule 6. On desktop/editor there is no ad platform: a SIMULATED backend (AdBackendDesktopSim, D136) gives UI parity with mobile.
 There is one monetization implementation for both platforms; only the plugin's native bridges differ.
 
 `AdManager` API: `initialize_ads()`, `is_rewarded_ready()`, `load_rewarded()`, `show_rewarded_hint(on_result)`,
@@ -222,3 +222,19 @@ Problem: a native ad request that never answers left `AdBackendAdMob._loading_*`
 - Added: `AdConfig.INIT_WATCHDOG_SECONDS = 30`. `AdManager.initialize_ads()` arms it; if the backend has not emitted `initialized` by then, a warning is logged and `AdManager.init_stalled = true` (cleared by a late answer). Diagnostic only: it does not retry or change any ad rule. `AdManager._ready()` logs one `[Ads] starting on <platform>: test ids=..., rewarded unit set=..., interstitial unit set=...` line (never the ids). `AdBackendFake.hang_init` simulates a stalled SDK.
 - The historical iPhone ad failure is NOT explained by this pass; the next TestFlight log must be read for the `[Ads]` lines (RELEASE_READINESS_IOS.md AdMob section, matrix row I1/I19).
 - iOS V1 is iPhone only; this does not change ad behaviour.
+
+## Gems (D134, 2026-10-10, uncommitted, no build)
+
+- A paid Reset (2nd+ reset of a level in normal procedural play) now offers **USE 30 GEMS** or **WATCH AD**. Only WATCH AD touches `AdManager.show_rewarded_action`; the reset is still performed ONLY from the reward callback, a closed/failed/unavailable ad never resets and never charges gems. USE GEMS shows no ad and counts toward no ad cadence.
+- Unchanged: `AdManager.reset_requires_ad()` (No Forced Ads owners reset free and never see gems), the interstitial counter/cooldown, rewarded Hint, `AdConfig` (contains no gem logic - a test asserts it), child-directed requests, production ids.
+- Gems are a local virtual currency earned by play (10 per first level clear), not purchasable; no IAP/ATT/privacy-policy change. If gems ever become purchasable or syncable, the privacy policy, Play/App Store declarations and this file need the same-change update rule.
+- **Gem icon asset (FINAL, 2026-10-10)**: `assets/ui/bs_icon_gem.png` (1262x1246 transparent RGBA, imported with `process/size_limit=256` + mipmaps, original untouched) is shown by the shared `GemIcon` TextureRect in the HUD chip (38 px), reset dialog and level-complete row (44 px); visual-only, no economy/ad change. Historical spec of the old placeholder follows: `GemIcon` drew a faceted diamond. Wanted: `assets/ui/icons/bs_icon_gem.png`, square, transparent, 256x256, cyan/blue crystal matching the HUD palette, readable at 38 px (HUD chip) and 44 px (dialog/popup); optional `bs_icon_gem_burst.png` for the level-complete reward. Swap `GemIcon._draw()` for a `TextureRect` when it exists; nothing else changes.
+
+## Reset / Hint choice popups (D135, 2026-10-10, uncommitted, no build)
+
+- Hint (rewarded ad required) and paid Reset both open the same popup: **USE 20 / 30 GEMS** or **WATCH AD**, closed by the Tile Information X (no Cancel). Rewarded ad plumbing is unchanged: the Hint is granted ONLY from the reward callback, the Reset only from `show_rewarded_action`'s callback; a closed/failed ad grants and charges nothing; WATCH AD never touches gems.
+- Ad not ready: WATCH AD is disabled with "No ad is available right now." (a load is requested) and no free fallback exists; gems still work. `AdConfig`, interstitial cadence/cooldown, No Forced Ads and production ids are untouched; a test asserts `ad_config.gd` has no gem logic.
+
+## Desktop simulated ads (D136, 2026-10-10)
+
+Windows/editor now behaves like mobile for Hint and the paid Reset (gems or WATCH AD popup). `AdBackendDesktopSim` stands in for AdMob ONLY when `AdConfig.platform() == ""`; it never contacts an SDK or network and logs `[Ads] SIMULATED ...`. Scenarios via env `BEAMSHIFT_SIM_AD` (`reward`/`cancel`/`fail`/`unavailable`) or `AdManager.set_simulated_scenario()`. Reward only from the callback, gems never charged for an ad, duplicate callbacks ignored. Android/iOS use `AdBackendAdMob` exactly as before; these are simulated desktop ads, not real AdMob ads (this supersedes the older "desktop: no backend, hints stay free" statements above).

@@ -1609,3 +1609,88 @@ Details: `DECISIONS.md` D125, `PROCEDURAL_GENERATION.md` section 21.
 - **iOS V1 targets iPhone only; native iPad support is deferred.** `export_presets.cfg` iOS `application/targeted_device_family` must stay `0` (guarded by `test_ios_config.gd`); do not change it, the bundle id or signing without being asked.
 - **StoreKit: silence is never evidence of non-ownership.** `store_kit_backend.gd` reports a restore with no entitlement event as unconfirmed (non-authoritative) and failures as `restore_failed`; only an explicit `revoked_transactions` item revokes. iOS refunds are undetectable with godot-store-kit v1.5.0 (accepted, B21); do not reintroduce a clock-based revocation. Details: `RELEASE_READINESS_IOS.md`, `DECISIONS.md` D133.
 - The AdMob init watchdog (`AdConfig.INIT_WATCHDOG_SECONDS`) is diagnostic only. The historical iPhone ad failure is unexplained; never claim it fixed without a device `[Ads]` log.
+
+## Gems economy rules (D134, 2026-10-10, uncommitted)
+
+- **Wallet = `SaveManager.gems`, reward ledger = `SaveManager.gem_rewarded_levels`; numbers = `GemEconomy` only.** Pay via `award_level_gems(key, amount)` (at most once per key, ever) and charge via `spend_gems(cost)` (persisted-or-refused). Never mutate `gems` from UI/gameplay code, never add a second wallet or reward tracker, never hard-code 10/30 elsewhere.
+- Keys: `SaveManager.procedural_gem_key(level, generator_version)` / `campaign_gem_key(id)`. The wallet and ledger are PRESERVED by NEW GAME (resetting them would re-open farming). Tutorials, QA sandbox sessions and editor playtest never pay.
+- **The gem option exists only where a Reset already needed an ad** (`game.gd _reset_needs_ad()`); No Forced Ads, tutorials, campaign, QA and desktop stay free. Do not touch interstitial cadence, `AdConfig` or rewarded Hint for gems. The reset from the ad path still comes ONLY from the reward callback.
+- `GemIcon` (`scripts/ui/gem_icon.gd`, a `TextureRect`) is the ONE gem glyph: final art `assets/ui/bs_icon_gem.png` (1262x1246 source, import `size_limit=256` + mipmaps; never edit the PNG for size). HUD chip, reset dialog and level-complete row all instantiate `GemIcon`; never load the texture elsewhere. Gem logic must stay platform-neutral (test-enforced). Balancing questions are open: see D134.
+
+## Reset / Hint choice popup rules (D135, 2026-10-10, uncommitted)
+
+- **One popup class (`HintAdDialog`) serves Reset Moves and Hint**: USE n GEMS + WATCH AD + the Tile Information X (`TileInfoPopup.CLOSE_*`, reused). There is NO Cancel button; `cancelled` = X/Back/notice OK. Prices only in `GemEconomy` (`RESET_COST=30`, `HINT_COST=20`).
+- **Hint gems**: charge only via `SaveManager.spend_gems()` AFTER re-checking `get_hint_candidate()` and immediately before the synchronous `grant_hint()` (never charge an unavailable Hint, never grant without payment). The ad path stays reward-callback-only and never charges gems. Do not give Tutorials/QA/desktop a dialog or a charge, and do not change ad cadence for gems.
+
+
+## Desktop UI parity / simulated ads (D136, 2026-10-10, uncommitted)
+
+- **Windows/editor shows the same Hint and paid-Reset popups as Android/iOS.** On desktop `AdManager._ready` installs `AdBackendDesktopSim` (extends `AdBackendFake`) when `AdConfig.desktop_simulation_active()` (`DESKTOP_SIMULATED_ADS` and `platform() == ""`). It is NEVER selected on Android/iOS (their only backend is AdMob); do not add a second "is desktop" check. Desktop ads are SIMULATED: no SDK, no network, no real ad ids, every step logged `[Ads] SIMULATED`.
+- Scenario for WATCH AD: env `BEAMSHIFT_SIM_AD` = `reward` (default) / `cancel` / `fail` / `unavailable`, or `AdManager.set_simulated_scenario()`. Rewards still come only from the reward callback; a simulated ad never charges gems; `AdManager` dedupes stray callbacks.
+- Tutorials, QA sandbox sessions, campaign, editor playtest and No Forced Ads (Reset only) keep their existing free behavior; only gating (`_interstitial_eligible_session()` + `hint_requires_ad()`/`reset_requires_ad()`) decides, unchanged. `HintAdDialog` also closes on Escape. A test that wants the old free Hint on desktop must clear `game._hint.permission_provider`.
+
+## Gameplay HUD rules (D137, Design 1)
+
+- **The gameplay HUD is native-drawn, not art.** `HudShapes` is the ONE place for its geometry/palette/icons; `HudPanel` (header), `HudButton` (Back, Info, Hint, Reset, Pause) and `HudIcon` render from it. Don't reintroduce HUD PNG buttons/plates or a per-button `StyleBox`. New HUD controls reuse these classes.
+- **`HudButton.cost` is informational only** (set from `GemEconomy`, hidden where gems do not exist). Spending stays in the choice popup (D135).
+- **`Button.icon` is a built-in property**: HudButton exposes its drawn icon as `glyph`. `game.gd` reaches the Hint icon via `_hint_button.glyph` (inner container, not a direct child); the Hint pulse halo is a gold additive `HudIcon` parented to it. `BeamButtonGlow` needs PNG art, so don't attach it to HUD buttons.
+- Bar aspects: top 7.9, bottom 8.0 (`game.gd DEFAULT_*_BAR_ASPECT`, `game.tscn`). Keep Back/Info/Reset/Pause >= 96 px (test-enforced).
+
+## Orange Tech background + tile energy glow (D138, 2026-10-10)
+
+- Gameplay background = `assets/backgrounds/BS_BG_TechOrange_01.png` via `game.tscn` `Background` (cover-crop, `modulate (0.9,0.9,0.9)`, input-transparent). This **supersedes rule 16's old tint value `(0.22,0.26,0.38)`** (that tint belonged to the room art); the principle that the background stays subordinate to the puzzle still holds. The old PNG is kept for rollback.
+- **`TileEnergyFX` is cosmetic only**: fed by `GridManager._update_energy()` from the already-computed `_last_result` (`GridManager.traversed_cell_paths()`); never a second simulation, never read by gameplay, saves, hints or the generator. It is a `Node2D` between `Tiles` and `Beams` (no hitbox). Gate extras on `VfxSettings` (OFF keeps a static glow). Blockers/hazards/closed gates are not energized.
+
+## Gem Shop rules (M1, D140, 2026-10-14, uncommitted)
+
+- **The Gem Shop is UI only until M3/M4.** `GemShop`/`GemPackCard`/`GemPurchaseBackend*`/`GemPackCatalog` must never credit gems, write the save, or call `StoreManager`/`AdManager`/a store SDK (a test scans their source). Real purchases need the M3/M4 work in `GEM_SHOP.md` (verification, exactly-once delivery, recovery) - do not add a "purchase completed" shortcut.
+- **Open it only through `GemShop.open(parent)`** (single instance). Hint/Reset GET GEMS suspends the dialog (`set_suspended`) and refreshes only its displayed balance on return; never rebuild the dialog or auto-retry a spend.
+- **The mock checkout is Windows-only** (`GemPurchaseBackend.create("Windows")`); mobile gets the unavailable backend. Gem pack ids/prices are PROPOSED placeholders and stay out of `StoreConfig` until approved and configured in both stores.
+
+
+## Gem purchase architecture rules (M2A, D142, 2026-10-14, uncommitted)
+
+- **A store/UI success is a claim, never proof.** Gems are delivered only by `GemPurchaseCoordinator` after an *authoritative* `GemPurchaseVerifier` (`is_authoritative()`; the shipped one is not) confirmed the same product + transaction, through an *enabled* `GemDeliverySink` (the shipped one is `GemDeliverySinkDisabled`). Never add a fake/"always verified" verifier or an enabled sink under `scripts/`; test doubles live in `tools/tests/fakes/fake_gem_doubles.gd`. M2A has no production wallet-crediting path - do not add one without M3/M4 and the server-side ledger.
+- **Delivered gems = `GemPackCatalog.gems_for(product_id)` only** (never a price, evidence or UI value; sample prices are display-only). The purchase pipeline (`gem_purchase_*`, `gem_store_adapter*`, `gem_transaction_ledger`, `gem_delivery_sink*`, `gem_verif*`) must not reference `SaveManager`, `StoreManager`, `AdManager`, SDK singletons, HTTP, secrets or `placeholder_price` (source-scan test). Gem product ids stay out of `StoreConfig` until M2B. Do not touch the No Forced Ads purchase/restore flow from the gem pipeline.
+- Legal state changes live only in `GemPurchaseState.TRANSITIONS`; the shop UI talks to the coordinator and never to adapters/ledger/sink. A mock (Windows) success ends COMPLETED with no ledger/verification/delivery. Order when real: verify -> record VERIFIED -> deliver + FULFILLED (one atomic save) -> consume/finish. Raw purchase proof is memory-only (the ledger keeps a hash). A local ledger is not exactly-once across reinstall/devices/tampering - a trusted server-side ledger is required before production gem purchases. Details: `GEM_SHOP.md` "Milestone M2A".
+
+
+## Gem Shop M2B planning rules (D143, 2026-10-14, documents only)
+
+- **M2B is a PLAN, not an implementation**: `docs/GEM_SHOP_*.md` (start with `GEM_SHOP_M2B_ARCHITECTURE.md`). Every choice in it (Supabase, anonymous+linked identity, two-bucket server wallet, migration cap, refund/debt policy, catalog) is a PROPOSAL until the owner approves it; do not treat it as decided or build M2C without being asked. External facts in those docs (prices, store API details, policy) are marked UNVERIFIED and must be re-checked against official docs first.
+- **Standing constraints that the plan relies on**: no Firebase / Google Sign-In (explicit owner approval needed); credentials, service accounts and store keys never in the client or this repo; paid gems are only ever credited by a server-side atomic fulfilment (unique store transaction), never by a client "success" or a local ledger; the local wallet (`SaveManager.gems`) must never be trusted as paid currency; the No Forced Ads IAP and rewarded Hint stay untouched by gem work; any server/identity addition requires the privacy policy, `PRIVACY_AUDIT.md`, Data Safety / App Privacy and a child-audience (Families/COPPA) review in the same change.
+
+## Gem Shop M2B verification rules (D144, 2026-10-14, documents only)
+
+- **`docs/GEM_SHOP_M2B_VERIFICATION_REPORT.md` is evidence, not approval.** D143's proposals stay proposals; never treat Supabase or any wallet/migration/refund policy as approved until the owner says so. Verdict is CONDITIONAL GO to an M2C spike only; iOS gem purchases are BLOCKED by the vendored godot-store-kit v1.5.0 (consumables never reach GDScript, auto-finish before server verification). Do not build M2C/M3/M4 or any purchase/wallet-crediting code unprompted.
+- **Facts a future session must not re-derive wrongly**: Google idempotency key = purchase token (not `orderId`); Apple `REVOKE` is Family-Sharing-only; gems have never shipped (no commit contains `gem_rewarded_levels`); the game is not playable offline (`InternetBlocker`); a server wallet contradicts the "no cloud/sync" and published privacy text and needs an explicit wallet-only exception plus the policy/Data Safety/App Privacy/account-deletion/legal work in the same change.
+
+## Gem Shop M2C-S spike rules (D145, 2026-10-14, findings only)
+
+- **`experiments/gem_backend_spike/` is an isolated experiment, never part of the game.** Nothing under `scripts/`, `scenes/` or autoloads may reference it, add a backend URL, or treat its results as approval. It is not exported (outside the export filters' concern; keep it out of any preset). Local binaries (`.tools/`, `.venv/`, `.data/`) are git-ignored - never commit them. D143/D144 stay proposals; the spike only informs them.
+- **Do not claim "Supabase verified".** Only plain PostgreSQL 16.9 + emulated roles/auth ran. Supabase CLI/Docker/Auth/PostgREST/Edge Functions, real Google/Apple APIs and devices are UNVERIFIED; iOS gem purchases remain BLOCKED by godot-store-kit. Next step (M2C-S2 parity run, installs Docker + CLI) and any M2C implementation need explicit approval. See `docs/GEM_SHOP_M2C_S_DECISION_GATE.md`.
+
+## Gem Shop M2C-S2 rules (D146, 2026-10-14, findings only)
+
+- **`experiments/gem_backend_spike/s2/` is an isolated local-Supabase experiment, never part of the game** (same rules as D145). It runs only against `127.0.0.1` with the CLI's public demo keys and throwaway secrets; never point it at a hosted project, never add real store/billing calls, and never commit `.tools/`, `.venv/`, `.data/` or real secrets. Nothing under `scripts/`, `scenes/` or autoloads may reference it.
+- **Do not claim "Supabase verified for production".** Only the local stack ran. Findings F1-F6 (`docs/GEM_SHOP_M2C_S2_REPORT.md`) are open design items: do not assume refresh-token reuse detection, PostgREST logout revocation or an anonymous sign-up throttle, and do consume a recovery code only after the link check succeeds. M2C (staging foundation) and everything beyond still need explicit owner approval.
+
+## Gem Shop M2C-S2.1 rules (D147, 2026-10-14, findings only)
+
+- **`experiments/gem_backend_spike/s2/` stays an isolated local experiment** (same rules as D145/D146): nothing under `scripts/`, `scenes/` or autoloads may reference it; local Supabase only; never run it against a hosted project; never commit `.tools/`, `.venv/`, `.data/` or real secrets.
+- **Do not claim "Supabase hardened for production".** Atomic recovery, link invariants, the session check and the sign-up gate are proven on the LOCAL stack only. Hosted proxy/header chain, key/rate-limit configuration and lockdown are UNVERIFIED; staging, refund policy, recovery UX and billing are NOT approved. Owner decisions: `docs/GEM_SHOP_M2C_S2_1_DECISION_GATE.md` section 3.
+- **Lessons a future session must not re-derive wrongly**: validate the Edge auth by session, not just `/auth/v1/user` (S21-1); a recovery refusal must return `consumed:false` and never consume; lock wallets (ascending id) before the code row; do not rely on refresh-token family revocation; the CLI stack's sign-up throttle is inert (`GOTRUE_RATE_LIMIT_HEADER` unset); wait for a real PostgREST query, not `/rest/v1/`, after a DB restart.
+
+## Gem Shop M2C-S3 rules (D148, 2026-10-14, planning documents only)
+
+- **`docs/GEM_SHOP_M2C_S3_*.md` are PROPOSALS.** Do not provision a hosted Supabase project, deploy functions, change signing keys, call a store API or run the runbook without explicit owner approval recorded in `GEM_SHOP_M2C_S3_DECISION_GATE.md`. Outcome is CONDITIONAL GO; the `register-device` signup model is BLOCKED until hosted tests S3-SU-1..6 pass; iOS gem purchases stay BLOCKED.
+- **Never deploy the experiment migrations or functions as-is** (fixed-password roles, `emu_auth`, `probe-headers`, legacy service key use, unsalted IP hash - gaps G1-G13). Local results (556 tests) are not hosted evidence. Staging uses synthetic data only; no production data, no real credentials in the repo.
+
+
+## Gem Shop M2C-S4 rules (D149, 2026-10-14, local engineering only)
+
+- **`experiments/gem_backend_spike/s4/` is the staging-CANDIDATE package; it is an isolated experiment, never part of the game.** Nothing under `scripts/`, `scenes/` or autoloads may reference it. No hosted project, deployment, key rotation, store call, billing, gem credit, client/save/IAP/ads change without explicit owner approval recorded in `docs/GEM_SHOP_M2C_S4_DECISION_GATE.md`. `s2/` stays untouched as the regression baseline (556 tests); never edit or delete its tests.
+- **Statuses to preserve**: hosted sign-up BLOCKED; hosted Auth/gateway/JWT/pooler UNVERIFIED; iOS consumables BLOCKED; production billing NOT authorized; hosted backup/restore BLOCKED on Free. Do not claim "Supabase verified/hardened for production"; local passing is not hosted evidence.
+- **Package invariants (test-enforced)**: no password/login role/emulation/table grant in migrations; `gem_edge` has zero table privileges and exactly the reviewed EXECUTE list; every function pins `search_path = pg_catalog, pg_temp`; Edge Functions use only `gem_edge` + the JWKS (ES256/RS256) + live-session check, never the legacy service-role JWT, never `/auth/v1/user`; the secret key is read only by `register-device`; rate-limit subjects are HMACs (no raw IP stored); no diagnostic/probe function inside `supabase/functions` (the gated template lives in `s4/diagnostics/`, hosted use only per its README with mandatory removal).
+- Recovery has TWO flows (`lost_device`, `add_device`); the legacy S2.1 `redeem_and_link` exists only in `s2/`. Sensitive operations fail closed. Cleanup never touches wallets, ledger, purchases, refunds, rewards, links or revocations.
+- Local secrets are generated by `s4/tools/provision_local.py` into the git-ignored `s4/supabase/functions/.env`; the CLI's public default keys in dev tooling are not hosted keys and must never be reused.

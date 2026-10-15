@@ -294,20 +294,20 @@ func test_confirmation_copy_and_art_for_both_modes() -> void:
 	runner.add_child(hint)
 	runner.add_child(reset)
 	await frames(2)
-	eq(hint.title_text, "GET A HINT?")
-	eq(hint.body_text, "Watch a short ad to reveal the next move?")
-	eq(reset.title_text, "RESET LEVEL?")
-	eq(reset.body_text, "Watch a short ad to reset this level?")
+	eq(hint.title_text, "HINT")
+	eq(hint.body_text, HintAdDialog.HINT_BODY)
+	eq(reset.title_text, "RESET MOVES")
+	eq(reset.body_text, HintAdDialog.RESET_BODY)
 	for d: HintAdDialog in [hint, reset]:
 		eq(d._watch_button.art.resource_path, "res://assets/ui/ad_confirmation/bs_btn_watch_ad.png")
-		eq(d._cancel_button.art.resource_path, "res://assets/ui/ad_confirmation/bs_btn_ad_cancel.png")
-		for b: SettingsArtButton in [d._watch_button, d._cancel_button]:
+		eq(d._close_button.art.resource_path, "res://assets/ui/tile_info/bs_btn_tile_info_close.png")
+		for b: SettingsArtButton in [d._watch_button, d._close_button]:
 			eq(b.text, "")
 			eq(b.label_text, "")
 			ok(b.size.y >= UIConstants.MIN_TOUCH_TARGET)
 		ok(d.get_viewport().get_visible_rect().encloses(d._watch_button.get_global_rect()))
-		ok(d.get_viewport().get_visible_rect().encloses(d._cancel_button.get_global_rect()))
-		ok(not d._watch_button.get_global_rect().intersects(d._cancel_button.get_global_rect()), "buttons do not overlap")
+		ok(d.get_viewport().get_visible_rect().encloses(d._close_button.get_global_rect()))
+		ok(not d._watch_button.get_global_rect().intersects(d._close_button.get_global_rect()), "buttons do not overlap")
 	hint.queue_free()
 	reset.queue_free()
 
@@ -329,10 +329,58 @@ func test_game_reset_dialog_uses_the_new_copy_and_free_reset_stays_free() -> voi
 	game._on_reset_pressed()
 	await frames(3)
 	ok(game._reset_dialog != null, "second reset asks")
-	eq(game._reset_dialog.title_text, "RESET LEVEL?")
-	eq(game._reset_dialog.body_text, "Watch a short ad to reset this level?")
+	eq(game._reset_dialog.title_text, "RESET MOVES")
+	eq(game._reset_dialog.body_text, HintAdDialog.RESET_CHOICE_BODY)
 	eq(fake.rewarded_shows, 0, "no ad before WATCH AD")
-	game._reset_dialog._cancel_button.pressed.emit()
+	game._reset_dialog._close_button.pressed.emit()
 	await frames(2)
 	ok(game._reset_dialog == null)
 	eq(fake.rewarded_shows, 0)
+
+
+func test_hint_ring_blinks_and_tile_pulses_until_tile_interaction() -> void:
+	var game := await _game()
+	var grid: GridManager = game._grid
+	var pos := _wrong_cell(game)
+	game._hint.show_hint(pos)
+	await frames(3)
+	var ring: HintRing = grid.get_hint_ring()
+	ok(ring.visible and ring.is_blinking(), "ring blinks")
+	ok(grid.is_hint_pulsing(), "tile pulse running")
+	var tile: Control = grid._orientable_nodes[pos]
+	var rest := tile.position
+	var seen_min := 10.0
+	var seen_max := 0.0
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 4000:
+		await frames(1)
+		seen_min = minf(seen_min, tile.scale.x)
+		seen_max = maxf(seen_max, tile.scale.x)
+	ok(ring.visible and ring.is_blinking(), "ring still blinking after 3 s")
+	ok(grid.is_hint_pulsing(), "pulse still running after 3 s")
+	ok(seen_max > 1.03 and seen_min < 0.99, "scale kept cycling (%f..%f)" % [seen_min, seen_max])
+	ok(seen_max <= 1.07 and seen_min >= 0.96, "scale stays in range")
+	eq(tile.position, rest, "position untouched")
+	for p in grid._orientable_nodes:
+		if p != pos:
+			eq(grid._orientable_nodes[p].scale, Vector2.ONE, "neighbours unaffected")
+	game._open_tile_info()
+	await frames(3)
+	ok(ring.visible and grid.is_hint_pulsing(), "unrelated HUD popup does not stop the hint")
+	game._close_tile_info()
+	await frames(2)
+	game._hint.show_hint(pos)
+	game._hint.show_hint(pos)
+	await frames(2)
+	ok(grid.is_hint_pulsing(), "repeat hint restarts, no stacking")
+	var other := pos
+	for p in grid._orientable_nodes:
+		if p != pos:
+			other = p
+			break
+	grid._on_orientable_tile_clicked(other)
+	await frames(2)
+	ok(not grid.is_hint_pulsing(), "pulse stopped by ANY tile interaction")
+	eq(tile.scale, Vector2.ONE, "scale restored")
+	ok(not ring.visible, "square removed")
+	ok(not grid.get_hint_arrow().visible, "arrow removed with it")

@@ -5,18 +5,13 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/level_complete_popup.tscn" id="3"]
 [ext_resource type="PackedScene" path="res://scenes/ui/pause_menu.tscn" id="4"]
 [ext_resource type="Script" path="res://scripts/ui/safe_area_margin.gd" id="5"]
-[ext_resource type="Texture2D" path="res://assets/backgrounds/gameplay/bs_bg_gameplay.png" id="6"]
-[ext_resource type="Texture2D" path="res://assets/ui/hud/bs_hud_top_portrait.png" id="7"]
-[ext_resource type="Texture2D" path="res://assets/ui/hud/bs_hud_bottom_portrait.png" id="8"]
-[ext_resource type="Texture2D" path="res://assets/ui/settings/bs_btn_settings_back.png" id="9"]
-[ext_resource type="Script" path="res://scripts/ui/settings_art_button.gd" id="bsab"]
-[ext_resource type="Texture2D" path="res://assets/ui/icons/bs_ui_icon_reset_runtime.png" id="10"]
-[ext_resource type="Texture2D" path="res://assets/ui/icons/bs_ui_icon_pause_runtime.png" id="11"]
-[ext_resource type="Texture2D" path="res://assets/ui/icons/bs_ui_icon_hint_runtime.png" id="12"]
+[ext_resource type="Texture2D" path="res://assets/backgrounds/BS_BG_TechOrange_01.png" id="6"]
 [ext_resource type="Script" path="res://scripts/ui/aspect_bar.gd" id="13"]
+[ext_resource type="FontFile" path="res://assets/fonts/Rajdhani-Bold.ttf" id="bold"]
 [ext_resource type="PackedScene" path="res://scenes/ui/tutorial_panel.tscn" id="14"]
 [ext_resource type="PackedScene" path="res://scenes/ui/tutorial_complete_popup.tscn" id="15"]
-[ext_resource type="Texture2D" path="res://assets/ui/tile_info/bs_btn_tile_info.png" id="16"]
+[ext_resource type="Script" path="res://scripts/ui/hud_panel.gd" id="hp"]
+[ext_resource type="Script" path="res://scripts/ui/hud_button.gd" id="hb"]
 
 [node name="Game" type="Control"]
 process_mode = 3
@@ -36,7 +31,8 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-modulate = Color(0.22, 0.26, 0.38, 1)
+modulate = Color(0.9, 0.9, 0.9, 1)
+mouse_filter = 2
 texture = ExtResource("6")
 expand_mode = 1
 stretch_mode = 6
@@ -63,7 +59,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 0
 script = ExtResource("13")
-aspect_ratio = 6.0
+aspect_ratio = 7.9
 
 [node name="Background" type="TextureRect" parent="SafeMargin/Layout/TopBar"]
 visible = false
@@ -77,7 +73,7 @@ mouse_filter = 2
 expand_mode = 1
 stretch_mode = 6
 
-[node name="Plate" type="Panel" parent="SafeMargin/Layout/TopBar"]
+[node name="Plate" type="Control" parent="SafeMargin/Layout/TopBar"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -85,27 +81,25 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-theme_type_variation = &"HudPlate"
+script = ExtResource("hp")
 
 [node name="BackButton" type="Button" parent="SafeMargin/Layout/TopBar"]
 unique_name_in_owner = true
 layout_mode = 1
-anchors_preset = 4
-anchor_top = 0.5
-anchor_bottom = 0.5
-offset_left = 14.0
-offset_top = -60.0
-offset_right = 224.0
-offset_bottom = 60.0
+anchor_left = 0.025
+anchor_top = 0.12
+anchor_right = 0.15
+anchor_bottom = 0.88
+grow_horizontal = 2
 grow_vertical = 2
-script = ExtResource("bsab")
-art = ExtResource("9")
-content_rect = Rect2(0.035, 0.0304, 0.9249, 0.9669)
-display_width = 210.0
+script = ExtResource("hb")
+icon_kind = "back"
+icon_node_name = "BackIcon"
+icon_fraction = 0.55
 
 [node name="LeftSlot" type="Control" parent="SafeMargin/Layout/TopBar"]
 layout_mode = 1
-anchor_left = 0.25
+anchor_left = 0.19
 anchor_right = 0.52
 anchor_bottom = 1.0
 grow_horizontal = 2
@@ -120,8 +114,11 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+theme_override_colors/font_color = Color(0.95, 0.98, 1, 1)
 theme_override_constants/line_spacing = 0
-theme_override_font_sizes/font_size = 36
+theme_override_constants/outline_size = 0
+theme_override_fonts/font = ExtResource("bold")
+theme_override_font_sizes/font_size = 40
 text = "LEVEL 1"
 vertical_alignment = 1
 clip_text = true
@@ -129,7 +126,7 @@ clip_text = true
 [node name="RightSlot" type="Control" parent="SafeMargin/Layout/TopBar"]
 layout_mode = 1
 anchor_left = 0.52
-anchor_right = 0.81
+anchor_right = 0.855
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
@@ -144,7 +141,8 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_type_variation = &"SectionLabel"
-theme_override_font_sizes/font_size = 38
+theme_override_constants/outline_size = 0
+theme_override_font_sizes/font_size = 32
 text = "MOVES: 0"
 horizontal_alignment = 2
 vertical_alignment = 1
@@ -152,22 +150,17 @@ vertical_alignment = 1
 [node name="InfoButton" type="Button" parent="SafeMargin/Layout/TopBar"]
 unique_name_in_owner = true
 layout_mode = 1
-anchors_preset = 6
-anchor_left = 1.0
-anchor_top = 0.5
-anchor_right = 1.0
-anchor_bottom = 0.5
-offset_left = -158.0
-offset_top = -72.0
-offset_right = -14.0
-offset_bottom = 72.0
-grow_horizontal = 0
+anchor_left = 0.885
+anchor_top = 0.08
+anchor_right = 0.985
+anchor_bottom = 0.92
+grow_horizontal = 2
 grow_vertical = 2
-script = ExtResource("bsab")
-art = ExtResource("16")
-content_rect = Rect2(0.0413, 0.0432, 0.9174, 0.9086)
-display_width = 140.0
-min_height = 144.0
+script = ExtResource("hb")
+shape = 2
+icon_kind = "info"
+icon_node_name = "InfoIcon"
+icon_fraction = 0.5
 
 [node name="CenterArea" type="Control" parent="SafeMargin/Layout"]
 layout_mode = 2
@@ -187,7 +180,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 0
 script = ExtResource("13")
-aspect_ratio = 5.2
+aspect_ratio = 8.0
 
 [node name="Background" type="TextureRect" parent="SafeMargin/Layout/BottomBar"]
 visible = false
@@ -201,183 +194,47 @@ mouse_filter = 2
 expand_mode = 1
 stretch_mode = 6
 
-[node name="Plate" type="Panel" parent="SafeMargin/Layout/BottomBar"]
+[node name="Actions" type="HBoxContainer" parent="SafeMargin/Layout/BottomBar"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-mouse_filter = 2
-theme_type_variation = &"HudPlate"
+theme_override_constants/separation = 22
 
-[node name="HintButton" type="Button" parent="SafeMargin/Layout/BottomBar"]
+[node name="HintButton" type="Button" parent="SafeMargin/Layout/BottomBar/Actions"]
 unique_name_in_owner = true
 visible = false
-layout_mode = 1
-anchors_preset = -1
-anchor_left = 0.18
-anchor_top = 0.5
-anchor_right = 0.18
-anchor_bottom = 0.5
-offset_left = -75.0
-offset_top = -85.0
-offset_right = 75.0
-offset_bottom = 85.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_type_variation = &"IconButton"
-text = ""
+layout_mode = 2
+size_flags_horizontal = 3
+script = ExtResource("hb")
+shape = 1
+icon_kind = "hint"
+icon_node_name = "HintIcon"
+caption = "HINT"
+cost = 20
 
-[node name="HintIcon" type="TextureRect" parent="SafeMargin/Layout/BottomBar/HintButton"]
-layout_mode = 1
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -54.0
-offset_top = -78.0
-offset_right = 54.0
-offset_bottom = 30.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-texture = ExtResource("12")
-expand_mode = 1
-stretch_mode = 5
-
-[node name="HintLabel" type="Label" parent="SafeMargin/Layout/BottomBar/HintButton"]
-layout_mode = 1
-anchors_preset = 7
-anchor_left = 0.5
-anchor_top = 1.0
-anchor_right = 0.5
-anchor_bottom = 1.0
-offset_left = -70.0
-offset_top = -50.0
-offset_right = 70.0
-offset_bottom = -8.0
-grow_horizontal = 2
-grow_vertical = 0
-mouse_filter = 2
-theme_override_colors/font_color = Color(0.72, 0.95, 1, 1)
-theme_override_font_sizes/font_size = 26
-text = "HINT"
-horizontal_alignment = 1
-vertical_alignment = 1
-
-[node name="ResetButton" type="Button" parent="SafeMargin/Layout/BottomBar"]
+[node name="ResetButton" type="Button" parent="SafeMargin/Layout/BottomBar/Actions"]
 unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+script = ExtResource("hb")
+shape = 1
+icon_kind = "reset"
+icon_node_name = "ResetIcon"
+caption = "RESET"
+cost = 30
 
-layout_mode = 1
-anchors_preset = -1
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -75.0
-offset_top = -85.0
-offset_right = 75.0
-offset_bottom = 85.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_type_variation = &"IconButton"
-text = ""
-
-[node name="ResetIcon" type="TextureRect" parent="SafeMargin/Layout/BottomBar/ResetButton"]
-layout_mode = 1
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -54.0
-offset_top = -78.0
-offset_right = 54.0
-offset_bottom = 30.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-texture = ExtResource("10")
-expand_mode = 1
-stretch_mode = 5
-
-[node name="ResetLabel" type="Label" parent="SafeMargin/Layout/BottomBar/ResetButton"]
-layout_mode = 1
-anchors_preset = 7
-anchor_left = 0.5
-anchor_top = 1.0
-anchor_right = 0.5
-anchor_bottom = 1.0
-offset_left = -70.0
-offset_top = -50.0
-offset_right = 70.0
-offset_bottom = -8.0
-grow_horizontal = 2
-grow_vertical = 0
-mouse_filter = 2
-theme_override_colors/font_color = Color(0.72, 0.95, 1, 1)
-theme_override_font_sizes/font_size = 26
-text = "RESET"
-horizontal_alignment = 1
-vertical_alignment = 1
-
-[node name="PauseButton" type="Button" parent="SafeMargin/Layout/BottomBar"]
+[node name="PauseButton" type="Button" parent="SafeMargin/Layout/BottomBar/Actions"]
 unique_name_in_owner = true
-
-layout_mode = 1
-anchors_preset = -1
-anchor_left = 0.82
-anchor_top = 0.5
-anchor_right = 0.82
-anchor_bottom = 0.5
-offset_left = -75.0
-offset_top = -85.0
-offset_right = 75.0
-offset_bottom = 85.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_type_variation = &"IconButton"
-text = ""
-
-[node name="PauseIcon" type="TextureRect" parent="SafeMargin/Layout/BottomBar/PauseButton"]
-layout_mode = 1
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -54.0
-offset_top = -78.0
-offset_right = 54.0
-offset_bottom = 30.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-texture = ExtResource("11")
-expand_mode = 1
-stretch_mode = 5
-
-[node name="PauseLabel" type="Label" parent="SafeMargin/Layout/BottomBar/PauseButton"]
-layout_mode = 1
-anchors_preset = 7
-anchor_left = 0.5
-anchor_top = 1.0
-anchor_right = 0.5
-anchor_bottom = 1.0
-offset_left = -70.0
-offset_top = -50.0
-offset_right = 70.0
-offset_bottom = -8.0
-grow_horizontal = 2
-grow_vertical = 0
-mouse_filter = 2
-theme_override_colors/font_color = Color(0.72, 0.95, 1, 1)
-theme_override_font_sizes/font_size = 26
-text = "PAUSE"
-horizontal_alignment = 1
-vertical_alignment = 1
+layout_mode = 2
+size_flags_horizontal = 3
+script = ExtResource("hb")
+shape = 1
+icon_kind = "pause"
+icon_node_name = "PauseIcon"
+caption = "PAUSE"
 
 [node name="QANextButton" type="Button" parent="SafeMargin/Layout/BottomBar"]
 unique_name_in_owner = true
@@ -385,13 +242,13 @@ visible = false
 layout_mode = 1
 anchors_preset = -1
 anchor_left = 0.95
-anchor_top = 0.5
+anchor_top = 0.0
 anchor_right = 0.95
-anchor_bottom = 0.5
+anchor_bottom = 0.0
 offset_left = -50.0
-offset_top = -34.0
+offset_top = -76.0
 offset_right = 50.0
-offset_bottom = 34.0
+offset_bottom = -8.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_type_variation = &"SecondaryButton"

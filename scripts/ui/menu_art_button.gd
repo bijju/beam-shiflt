@@ -20,12 +20,21 @@ func art_aspect() -> float:
 	return art.get_width() / float(art.get_height())
 
 
-## Where the visible art actually lands inside the button (texture aspect-fit and centred, then its content_rect).
-func visible_rect() -> Rect2:
+## Where the visible art actually lands inside a button of the given size (texture aspect-fit and centred, then its content_rect).
+func visible_rect_in(box: Vector2) -> Rect2:
 	var tex := Vector2(art.get_width(), art.get_height())
-	var s := minf(size.x / tex.x, size.y / tex.y)
-	var origin := (size - tex * s) * 0.5
+	var s := minf(box.x / tex.x, box.y / tex.y)
+	var origin := (box - tex * s) * 0.5
 	return Rect2(origin + content_rect.position * tex * s, content_rect.size * tex * s)
+
+
+func visible_rect() -> Rect2:
+	return visible_rect_in(size)
+
+
+## Plates overlap each other's transparent padding in the stacked menu, so only the painted art takes taps.
+func _has_point(point: Vector2) -> bool:
+	return visible_rect().grow(4.0).has_point(point)
 
 
 func _ready() -> void:

@@ -25,6 +25,8 @@ signal level_select_pressed
 @onready var _badge_fx: Control = %BadgeFx
 @onready var _result_label: Label = %ResultLabel
 @onready var _result_sub_label: Label = %ResultSubLabel
+var _gem_row: HBoxContainer
+var _gem_label: Label
 @onready var _era_transition_label: Label = %EraTransitionLabel
 @onready var _hint_used_label: Label = %HintUsedLabel
 @onready var _stats_holder: Control = %StatsHolder
@@ -135,9 +137,38 @@ func set_navigation_label(text: String) -> void:
 ## progression/unlock logic.
 ## hint_used shows the "max 2 stars" note (a Hint caps stars at 2 in StarScoring); show_stars=false hides the star
 ## row, badge and note (V3/Fusion QA sessions have no stars).
+## Gems Economy: `awarded` > 0 = "+N GEMS" just paid, 0 = this level already paid once, -1 = this session pays none (row
+## hidden). Pure presentation; the grant itself already happened in SaveManager.award_level_gems().
+func show_gem_reward(awarded: int, balance: int) -> void:
+	if _gem_row == null:
+		_gem_row = HBoxContainer.new()
+		_gem_row.name = "GemRewardRow"
+		_gem_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		_gem_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_gem_row.add_theme_constant_override("separation", 10)
+		var icon := GemIcon.new()
+		icon.custom_minimum_size = Vector2(44, 44)
+		_gem_row.add_child(icon)
+		_gem_label = Label.new()
+		_gem_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_gem_label.add_theme_font_size_override("font_size", 38)
+		_gem_row.add_child(_gem_label)
+		_result_sub_label.get_parent().add_child(_gem_row)
+		_result_sub_label.get_parent().move_child(_gem_row, _result_sub_label.get_index() + 1)
+	_gem_row.visible = awarded >= 0
+	if awarded > 0:
+		_gem_label.text = "+%d GEMS   (TOTAL %d)" % [awarded, balance]
+		_gem_label.add_theme_color_override("font_color", Color(0.55, 0.95, 1.0, 1.0))
+	elif awarded == 0:
+		_gem_label.text = "GEMS ALREADY COLLECTED"
+		_gem_label.add_theme_color_override("font_color", Color(0.7, 0.8, 0.9, 0.8))
+
+
 func show_result(moves_used: int, stars: int, has_next_level: bool, best_moves: int = -1, era_transition: bool = false, hint_used: bool = false, show_stars: bool = true, target_moves: int = -1, level_number: int = -1) -> void:
 	_kill_tweens()
 	_clear_fx()
+	if _gem_row != null:
+		_gem_row.visible = false
 	_final_moves = moves_used
 	_earned = clampi(stars, 0, 3) if show_stars else 0
 	_show_stars = show_stars

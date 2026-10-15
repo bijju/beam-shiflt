@@ -3,7 +3,7 @@ extends Node
 ##   godot --path . --resolution 1080x1920 res://tools/ui_shots/ui_shots.tscn -- out=<dir> [only=a,b]
 ## Saves one PNG per screen into <dir> named <screen>_<height>.png.
 
-const SCREENS := ["main_menu", "settings", "settings_long", "tutorial_select", "level_select", "account", "account_connect", "account_retry", "account_connected", "about", "privacy_policy", "game", "game_tutorial", "pause", "level_complete", "level_complete_3", "level_complete_1", "level_complete_hint", "level_complete_peak", "level_complete_final", "tutorial_complete", "dialog_confirm", "internet_blocker", "age_selection", "hint_ad_dialog", "reset_ad_dialog", "reset_ad_unavailable", "hint_arrow", "hint_arrow_top", "hint_ad_dialog_busy", "tile_info_full", "tile_info_small"]
+const SCREENS := ["main_menu", "settings", "settings_long", "tutorial_select", "level_select", "account", "account_connect", "account_retry", "account_connected", "about", "privacy_policy", "game", "game_tutorial", "pause", "level_complete", "level_complete_3", "level_complete_1", "level_complete_hint", "level_complete_peak", "level_complete_final", "tutorial_complete", "dialog_confirm", "internet_blocker", "age_selection", "hint_ad_dialog", "reset_ad_dialog", "reset_ad_unavailable", "hint_arrow", "hint_arrow_top", "hint_ad_dialog_busy", "tile_info_full", "tile_info_small", "desk_hint", "desk_reset", "desk_hint_nogems", "desk_complete", "shop_menu", "shop_game", "shop_hud", "shop_hint", "shop_hint_open", "shop_checkout", "shop_success", "shop_cancel", "shop_mobile"]
 
 var _out := ""
 var _only: PackedStringArray = []
@@ -67,12 +67,22 @@ func _shoot(name: String) -> void:
 		"about": node = load("res://scenes/ui/about_screen.tscn").instantiate()
 		"privacy_policy": node = load("res://scenes/ui/privacy_policy_screen.tscn").instantiate()
 		"age_selection": node = load("res://scenes/ui/age_selection.tscn").instantiate()
-		"game", "game_tutorial", "pause", "level_complete", "level_complete_3", "level_complete_1", "level_complete_hint", "level_complete_peak", "level_complete_final", "tutorial_complete", "hint_ad_dialog", "reset_ad_dialog", "reset_ad_unavailable", "hint_arrow", "hint_arrow_top", "hint_ad_dialog_busy", "tile_info_full", "tile_info_small", "vfx_flow", "vfx_celebrate", "vfx_rotate":
+		"game", "game_tutorial", "pause", "level_complete", "level_complete_3", "level_complete_1", "level_complete_hint", "level_complete_peak", "level_complete_final", "tutorial_complete", "hint_ad_dialog", "reset_ad_dialog", "reset_ad_unavailable", "hint_arrow", "hint_arrow_top", "hint_ad_dialog_busy", "tile_info_full", "tile_info_small", "vfx_flow", "vfx_celebrate", "vfx_rotate", "energy":
 			GameManager.is_tutorial_mode = name in ["game_tutorial", "tutorial_complete"]
 			GameManager.is_procedural_mode = false
 			GameManager.entered_via_level_select = true
 			GameManager.current_level_id = 1 if name == "vfx_celebrate" else 27
 			GameManager.current_tutorial_id = 3
+			node = load("res://scenes/gameplay/game.tscn").instantiate()
+		"desk_hint", "desk_reset", "desk_hint_nogems", "desk_complete", "shop_game", "shop_hud", "shop_hint", "shop_hint_open":
+			# Real desktop flow (simulated ads): normal procedural play, not the QA/campaign path.
+			GameManager.is_tutorial_mode = false
+			GameManager.is_procedural_mode = true
+			GameManager.entered_via_level_select = false
+			GameManager.current_procedural_level = 3
+			SaveManager.procedural_resume_level_number = 0
+			SaveManager.procedural_resume_generator_version = 0
+			SaveManager.gems = 5 if name in ["desk_hint_nogems", "shop_hint", "shop_hint_open"] else 45
 			node = load("res://scenes/gameplay/game.tscn").instantiate()
 		"t37_seq":
 			GameManager.is_tutorial_mode = true
@@ -88,7 +98,7 @@ func _shoot(name: String) -> void:
 			SaveManager.procedural_resume_level_number = 0
 			SaveManager.procedural_resume_generator_version = 0
 			node = load("res://scenes/gameplay/game.tscn").instantiate()
-		"dialog_confirm", "internet_blocker":
+		"dialog_confirm", "internet_blocker", "shop_menu", "shop_checkout", "shop_success", "shop_cancel", "shop_mobile":
 			node = load("res://scenes/ui/main_menu.tscn").instantiate()
 	add_child(node)
 	for i in 14:
@@ -101,6 +111,42 @@ func _shoot(name: String) -> void:
 			node._complete_popup.skip_presentation()
 		"t37_seq":
 			await _t37_sequence(node)
+		"shop_game":
+			await get_tree().create_timer(0.5).timeout
+			node._open_gem_shop()
+		"shop_hint", "shop_hint_open":
+			await get_tree().create_timer(0.5).timeout
+			node._on_hint_pressed()
+			if name == "shop_hint_open":
+				await get_tree().process_frame
+				node._hint_dialog._get_gems_button.pressed.emit()
+		"shop_menu", "shop_checkout", "shop_success", "shop_cancel", "shop_mobile":
+			SaveManager.gems = 120
+			node._layout_hero_elements()
+			var shop: GemShop
+			if name == "shop_mobile":
+				shop = GemShop.open(node, GemPurchaseBackend.create("Android"))
+			else:
+				shop = GemShop.open(node)
+			await get_tree().process_frame
+			if name != "shop_menu":
+				shop.find_child("Pack_beamshift_gems_750", true, false).pressed.emit()
+				await get_tree().process_frame
+				if name == "shop_success":
+					shop.find_child("SimulateSuccessButton", true, false).pressed.emit()
+				elif name == "shop_cancel":
+					shop.find_child("CancelButton", true, false).pressed.emit()
+		"desk_hint", "desk_hint_nogems":
+			await get_tree().create_timer(0.5).timeout
+			node._on_hint_pressed()
+		"desk_reset":
+			await get_tree().create_timer(0.5).timeout
+			node._reset_count = 1
+			node._request_reset()
+		"desk_complete":
+			node._complete_popup.show_result(8, 3, true, 7, false, false, true, 7, 3)
+			node._complete_popup.show_gem_reward(10, SaveManager.gems)
+			node._complete_popup.skip_presentation()
 		"pause": node._on_pause_pressed()
 		"hint_ad_dialog": node.add_child(HintAdDialog.new())
 		"tile_info_full", "tile_info_small":
@@ -136,6 +182,20 @@ func _shoot(name: String) -> void:
 				await get_tree().process_frame
 				await get_tree().process_frame
 				get_viewport().get_texture().get_image().save_png("%s/vfx_celebrate_%d_%d.png" % [_out, int(pr * 100), int(get_viewport().get_visible_rect().size.y)])
+		"energy":
+			# Laser-energized tile glow: settled, mid-fade after redirecting a mirror on the beam, then settled again.
+			var en: TileEnergyFX = node._grid.get_node("TileEnergy")
+			var hh := int(get_viewport().get_visible_rect().size.y)
+			await get_tree().create_timer(0.6).timeout
+			get_viewport().get_texture().get_image().save_png("%s/energy_a_%d.png" % [_out, hh])
+			var on_path: Array = en.energized_cells().filter(func(c): return node._grid.tile_orientations.has(c))
+			print("ENERGY cells=", en.energized_cells().size(), " mirrors_on_path=", on_path.size(), " contacts=", en.contact_count())
+			node._grid._on_orientable_tile_clicked(on_path[0])
+			await get_tree().create_timer(0.07).timeout
+			get_viewport().get_texture().get_image().save_png("%s/energy_mid_%d.png" % [_out, hh])
+			await get_tree().create_timer(0.7).timeout
+			print("ENERGY after cells=", en.energized_cells().size())
+			get_viewport().get_texture().get_image().save_png("%s/energy_b_%d.png" % [_out, hh])
 		"vfx_rotate":
 			var rcells: Array = node._grid.tile_orientations.keys()
 			node._grid._on_orientable_tile_clicked(rcells[rcells.size() / 2])

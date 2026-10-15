@@ -1,0 +1,114 @@
+{
+  "anon_signup_throttle_root_cause": {
+    "local_cli_stack_sets_GOTRUE_RATE_LIMIT_HEADER": false,
+    "second_gotrue_v2.197.0_with_header_X-Forwarded-For": {
+      "forged_distinct_header_40": {
+        "200": 40
+      },
+      "no_header_40": {
+        "200": 40
+      },
+      "same_header_40": {
+        "200": 30,
+        "429": 10
+      }
+    }
+  },
+  "anonymous_signups_allowed_in_40_request_burst": 40,
+  "auth_signup_recovery_after_db_restart_s": 0.1,
+  "concurrent_refresh": {
+    "distinct_refresh_tokens": 1,
+    "statuses": [
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200
+    ]
+  },
+  "concurrent_refresh_children_still_valid": 1,
+  "edge_fulfill_ms_max": 101.2,
+  "edge_fulfill_ms_p50": 70.6,
+  "edge_fulfill_ms_p95": 88.9,
+  "forged_legacy_token_can_read_wallet_locally": true,
+  "forged_legacy_token_edge_issue_status": 401,
+  "forged_legacy_token_with_victims_real_session_id_can_mutate_locally": true,
+  "global_recovery_limit_blocks_valid_redemption_when_tripped": true,
+  "header_trust": {
+    "cf_connecting_ip_passes_through_client_value": true,
+    "forwarded_passes_through_client_value": true,
+    "gateway_peer": "172.18.0.1",
+    "true_client_ip_passes_through_client_value": true,
+    "x_real_ip_overwritten_by_gateway": true,
+    "xff_first_hops_are_client_controlled": true,
+    "xff_last_hop_is_gateway_peer": true
+  },
+  "jwt_alg": "ES256",
+  "jwt_config": {
+    "auth_valid_methods": "HS256,RS256,ES256",
+    "issued_token_alg": "ES256",
+    "issued_token_has_kid": true,
+    "jwks_alg_list": [
+      "ES256"
+    ],
+    "jwks_exposes_private_or_symmetric_material": false,
+    "postgrest_trusts_es256_key": true,
+    "postgrest_trusts_symmetric_legacy_key": true
+  },
+  "jwt_has_kid": true,
+  "latency_ms_p50_p95": {
+    "claim_replay_with_session_check": [
+      48.0,
+      48.9
+    ],
+    "edge_with_auth_hop": [
+      74.9,
+      78.4
+    ],
+    "get_wallet_no_session_check": [
+      44.1,
+      47.7
+    ]
+  },
+  "legacy_hs256_secret_token_accepted_by_postgrest": true,
+  "lockdown_direct_signup_status": {
+    "anonymous": 422,
+    "email": 422
+  },
+  "post_logout_read_still_served_until_jwt_expiry": true,
+  "postgrest_accepts_access_token_after_logout": true,
+  "postgrest_recovery_after_db_restart_s": 2.2,
+  "recovery_keys_seen_across_forged_header_variants": 1,
+  "recovery_rate_limit_blocks_legitimate_user_behind_same_ip": true,
+  "recovery_rate_limit_bypassable_by_client_x_forwarded_for": false,
+  "redeem_on_nonempty_device_consumes_code": false,
+  "refresh_matrix": {
+    "active_token_works_after_grandparent_reuse": true,
+    "child_works_after_parent_reuse_t12": true,
+    "family_revoked_by_grandparent_reuse": false,
+    "grandparent_reuse_returns_token": false,
+    "grandparent_reuse_status": 400,
+    "parent_reuse_t0_returns_active_child": true,
+    "parent_reuse_t0_returns_new_token": false,
+    "parent_reuse_t0_status": 200,
+    "parent_reuse_t12_returns_active_child": true,
+    "parent_reuse_t12_returns_new_token": false,
+    "parent_reuse_t12_status": 200,
+    "session_rows_for_user": 1
+  },
+  "refresh_reuse_revokes_descendants": false,
+  "refresh_token_reuse_after_12s_accepted": true,
+  "resilience_kill9_db_back_s": 2.1,
+  "resilience_kill9_failed_requests_during_fault": 63,
+  "resilience_kill9_total_s": 5.1,
+  "resilience_restart_db_back_s": 1.0,
+  "resilience_restart_failed_requests_during_fault": 97,
+  "resilience_restart_total_s": 12.0,
+  "resilience_terminate_backends_db_back_s": 0.0,
+  "resilience_terminate_backends_failed_requests_during_fault": 14,
+  "resilience_terminate_backends_total_s": 12.3,
+  "shared_ip_default_5_locks_out_owner_but_30_does_not": true
+}

@@ -67,6 +67,15 @@ static func production_ids() -> Dictionary:
 	return _production_ids_cache
 
 
+## Desktop/editor only: AdManager runs AdBackendDesktopSim so Hint / Reset show the same popups as mobile.
+## Never true on Android/iOS (those always use the AdMob backend), whatever this constant says.
+const DESKTOP_SIMULATED_ADS := true
+
+
+static func desktop_simulation_active() -> bool:
+	return DESKTOP_SIMULATED_ADS and ADS_ENABLED and platform() == ""
+
+
 ## "android" / "ios" / "" (desktop/editor: no ad platform).
 static func platform() -> String:
 	match OS.get_name():

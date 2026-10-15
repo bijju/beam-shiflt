@@ -134,6 +134,11 @@ var entitlements: Dictionary = {}
 ## Neutral age screen (Families): a self-selected RANGE (AgeGroup), local only, never transmitted, never
 ## reset by NEW GAME. Additive; old saves default to AgeGroup.UNKNOWN (Android asks once).
 var age_group: int = AgeGroup.UNKNOWN
+## Gem wallet (Gems Economy): never negative, additive (old saves = 0), kept by NEW GAME (like purchases).
+var gems: int = 0
+## Reward ledger: "p|<level>|<generator_version>" / "c|<campaign id>" -> true once that level paid its gems. Sparse and
+## also kept by NEW GAME, so wiping the star record cannot re-open a level for farming.
+var gem_rewarded_levels: Dictionary = {}
 ## Seconds of real gameplay (a level on screen, not paused); menu time never counts.
 var play_time_seconds: float = 0.0
 ## ISO-8601 UTC stamp of the last write.
@@ -141,6 +146,8 @@ var saved_at: String = ""
 
 ## Emitted after every successful write.
 signal saved
+## Emitted whenever the in-memory balance changes (HUD chip, popups).
+signal gems_changed(balance: int)
 
 
 func _ready() -> void:
@@ -181,6 +188,8 @@ func _default_data() -> Dictionary:
 		"ad_last_counted_level": 0,
 		"entitlements": {},
 		"age_group": AgeGroup.UNKNOWN,
+		"gems": 0,
+		"gem_rewarded_levels": {},
 		"play_time_seconds": 0.0,
 		"saved_at": "",
 	}
@@ -284,6 +293,9 @@ func _apply_data(data: Dictionary) -> void:
 	var owned: Variant = data.get("entitlements", {})
 	entitlements = owned if typeof(owned) == TYPE_DICTIONARY else {}
 	age_group = AgeGroup.sanitize(int(data.get("age_group", AgeGroup.UNKNOWN)))
+	gems = _sanitize_gems(data.get("gems", 0))
+	gem_rewarded_levels = _dict_field(data, "gem_rewarded_levels")
+	gems_changed.emit(gems)
 	play_time_seconds = float(data.get("play_time_seconds", 0.0))
 	saved_at = str(data.get("saved_at", ""))
 
@@ -371,9 +383,65 @@ func to_dict() -> Dictionary:
 		"ad_last_counted_level": ad_last_counted_level,
 		"entitlements": entitlements,
 		"age_group": age_group,
+		"gems": gems,
+		"gem_rewarded_levels": gem_rewarded_levels,
 		"play_time_seconds": play_time_seconds,
 		"saved_at": saved_at,
 	}
+
+
+## A loaded balance: ints/finite floats only, clamped to 0..MAX_BALANCE; anything else (string, null, NaN, a
+## dictionary from a damaged save) becomes 0 rather than crashing int().
+static func _sanitize_gems(value: Variant) -> int:
+	var n := 0
+	if typeof(value) == TYPE_INT:
+		n = value
+	elif typeof(value) == TYPE_FLOAT and is_finite(value):
+		n = int(clampf(value, 0.0, float(GemEconomy.MAX_BALANCE)))
+	return clampi(n, 0, GemEconomy.MAX_BALANCE)
+
+
+static func procedural_gem_key(level_number: int, generator_version: int) -> String:
+	return "p|%d|%d" % [level_number, generator_version]
+
+
+static func campaign_gem_key(campaign_level_id: int) -> String:
+	return "c|%d" % campaign_level_id
+
+
+func can_afford_gems(cost: int) -> bool:
+	return cost >= 0 and gems >= cost
+
+
+func has_gem_reward_been_paid(key: String) -> bool:
+	return bool(gem_rewarded_levels.get(key, false))
+
+
+## Pays `amount` gems for the level identified by `key` AT MOST ONCE, ever. Returns the gems actually granted (0 for a
+## duplicate, an empty key or a non-positive amount). Ledger and balance change together in one save, so neither a
+## repeated callback, a replay, a reload nor a kill-and-restart can pay twice. A failed write keeps the grant in
+## memory (the next successful save persists it) - a player is never denied a reward they earned.
+func award_level_gems(key: String, amount: int) -> int:
+	if key == "" or amount <= 0 or has_gem_reward_been_paid(key):
+		return 0
+	gem_rewarded_levels[key] = true
+	gems = mini(gems + amount, GemEconomy.MAX_BALANCE)
+	save_game()
+	gems_changed.emit(gems)
+	return amount
+
+
+## Deducts `cost` gems. False (and nothing changes) when the balance is short, the cost is invalid, or the write
+## fails - a spend that could not be persisted is rolled back so a crash can never leave a free purchase.
+func spend_gems(cost: int) -> bool:
+	if cost <= 0 or gems < cost:
+		return false
+	gems -= cost
+	if not save_game():
+		gems += cost
+		return false
+	gems_changed.emit(gems)
+	return true
 
 
 ## Stores the age range chosen on the neutral age screen. Returns false for an invalid value.

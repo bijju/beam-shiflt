@@ -60,10 +60,14 @@ func _ready() -> void:
 	var problem := AdConfig.config_problem()
 	if problem != "":
 		push_warning("AdManager: " + problem)
+	if AdConfig.desktop_simulation_active():
+		use_backend(AdBackendDesktopSim.new()) # dev parity with mobile; no SDK, no network, no real ids
+		initialize_ads()
+		return
 	if not AdConfig.ads_active():
 		return
 	if AdConfig.platform() == "":
-		return # desktop / editor: no ad platform, hints stay free
+		return # ads switched off on desktop: hints stay free
 	_log("starting on %s: test ids=%s, rewarded unit set=%s, interstitial unit set=%s" % [
 		AdConfig.platform(), str(AdConfig.USE_TEST_IDS),
 		str(AdConfig.unit_id("rewarded") != ""), str(AdConfig.unit_id("interstitial") != "")])
@@ -109,6 +113,12 @@ func _on_init_watchdog() -> void:
 		return
 	init_stalled = true
 	push_warning("[Ads] SDK initialisation has not completed after %ds (native plugin stalled? consent unanswered?). Ads stay off until it does." % int(init_watchdog))
+
+
+## Desktop dev only: picks what the simulated WATCH AD does ("reward"/"cancel"/"fail"/"unavailable").
+func set_simulated_scenario(scenario: String) -> void:
+	if _backend is AdBackendDesktopSim:
+		_backend.set_scenario(scenario)
 
 
 func is_supported() -> bool:
