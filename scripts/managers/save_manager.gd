@@ -30,6 +30,27 @@ var best_moves_per_level: Dictionary = {} # level_id (String) -> int
 var best_stars_per_level: Dictionary = {} # level_id (String) -> int
 var sound_enabled: bool = true
 var music_enabled: bool = true
+## Accessibility/feel settings (Tier 1 gameplay pass). Device-local like sound/music: never adopted
+## from a cloud profile (see adopt_cloud_data()).
+var haptics_enabled: bool = true
+var color_assist_enabled: bool = false
+
+## Daily puzzle (Tier 2 gameplay pass, DailyPuzzle). One result per local date key "YYYY-MM-DD" (best
+## stars kept), a streak counted in whole days, and its own resume slot - completely separate from the
+## main procedural run (a daily never touches procedural_* fields, progression, ads cadence or stars).
+var daily_results: Dictionary = {} # "YYYY-MM-DD" -> {"stars": int, "moves": int}
+var daily_streak: int = 0
+var daily_best_streak: int = 0
+var daily_last_day: int = 0 # DailyPuzzle.day_number() of the last completed daily (0 = never)
+var daily_resume_key: String = ""
+var daily_resume_orientations: Dictionary = {}
+var daily_resume_move_count: int = 0
+var daily_resume_hint_used: bool = false
+## "Perfect" solves (StarScoring.is_perfect): identity -> true. "c<id>" campaign, "p<level>|<version>"
+## procedural, "d<YYYY-MM-DD>" daily. Never removed except procedural ones by NEW GAME.
+var perfect_levels: Dictionary = {}
+## Achievements: id -> unix time of unlock. Never removed (lifetime, survives NEW GAME).
+var achievements: Dictionary = {}
 
 ## Player-facing production campaign progress (Milestone 4). Namespaced
 ## separately from the dev-level fields above on purpose - the two
@@ -141,6 +162,18 @@ func _default_data() -> Dictionary:
 		"best_stars_per_level": {},
 		"sound_enabled": true,
 		"music_enabled": true,
+		"haptics_enabled": true,
+		"color_assist_enabled": false,
+		"daily_results": {},
+		"daily_streak": 0,
+		"daily_best_streak": 0,
+		"daily_last_day": 0,
+		"daily_resume_key": "",
+		"daily_resume_orientations": {},
+		"daily_resume_move_count": 0,
+		"daily_resume_hint_used": false,
+		"perfect_levels": {},
+		"achievements": {},
 		"campaign_highest_unlocked_level": 1,
 		"campaign_completed_levels": {},
 		"campaign_best_moves_per_level": {},
@@ -199,6 +232,18 @@ func _apply_data(data: Dictionary) -> void:
 	best_stars_per_level = data.get("best_stars_per_level", {})
 	sound_enabled = bool(data.get("sound_enabled", true))
 	music_enabled = bool(data.get("music_enabled", true))
+	haptics_enabled = bool(data.get("haptics_enabled", true))
+	color_assist_enabled = bool(data.get("color_assist_enabled", false))
+	daily_results = _dict_or_empty(data.get("daily_results", {}))
+	daily_streak = int(data.get("daily_streak", 0))
+	daily_best_streak = int(data.get("daily_best_streak", 0))
+	daily_last_day = int(data.get("daily_last_day", 0))
+	daily_resume_key = str(data.get("daily_resume_key", ""))
+	daily_resume_orientations = _dict_or_empty(data.get("daily_resume_orientations", {}))
+	daily_resume_move_count = int(data.get("daily_resume_move_count", 0))
+	daily_resume_hint_used = bool(data.get("daily_resume_hint_used", false))
+	perfect_levels = _dict_or_empty(data.get("perfect_levels", {}))
+	achievements = _dict_or_empty(data.get("achievements", {}))
 	# .get() defaults mean a version-1 save (predating these fields)
 	# loads cleanly with fresh campaign progress - see SAVE_VERSION.
 	campaign_highest_unlocked_level = int(data.get("campaign_highest_unlocked_level", 1))
@@ -258,6 +303,18 @@ func to_dict() -> Dictionary:
 		"best_stars_per_level": best_stars_per_level,
 		"sound_enabled": sound_enabled,
 		"music_enabled": music_enabled,
+		"haptics_enabled": haptics_enabled,
+		"color_assist_enabled": color_assist_enabled,
+		"daily_results": daily_results,
+		"daily_streak": daily_streak,
+		"daily_best_streak": daily_best_streak,
+		"daily_last_day": daily_last_day,
+		"daily_resume_key": daily_resume_key,
+		"daily_resume_orientations": daily_resume_orientations,
+		"daily_resume_move_count": daily_resume_move_count,
+		"daily_resume_hint_used": daily_resume_hint_used,
+		"perfect_levels": perfect_levels,
+		"achievements": achievements,
 		"campaign_highest_unlocked_level": campaign_highest_unlocked_level,
 		"campaign_completed_levels": campaign_completed_levels,
 		"campaign_best_moves_per_level": campaign_best_moves_per_level,
@@ -308,12 +365,12 @@ func add_play_time(seconds: float) -> void:
 
 
 ## Replaces the profile with a cloud copy and saves. Kept LOCAL, never taken from the
-## cloud: entitlements (per store account), sound/music (per device), and the
+## cloud: entitlements (per store account), sound/music/haptics/colour assist (per device), and the
 ## interstitial cadence (so switching devices can't dodge or double ads).
 func adopt_cloud_data(cloud: Dictionary) -> void:
 	var data := cloud.duplicate(true)
 	var local := to_dict()
-	for key in ["entitlements", "sound_enabled", "music_enabled", "ad_completions_since_interstitial", "ad_last_interstitial_unix", "ad_last_counted_level"]:
+	for key in ["entitlements", "sound_enabled", "music_enabled", "haptics_enabled", "color_assist_enabled", "ad_completions_since_interstitial", "ad_last_interstitial_unix", "ad_last_counted_level"]:
 		data[key] = local[key]
 	_apply_data(data)
 	save_game()
@@ -510,6 +567,7 @@ func reset_main_progress_for_new_game() -> bool:
 		"procedural_resume_hint_used": procedural_resume_hint_used,
 		"procedural_best_stars": procedural_best_stars,
 		"ad_last_counted_level": ad_last_counted_level,
+		"perfect_levels": perfect_levels.duplicate(),
 	}
 	if procedural_current_level >= LevelManager.FUSION_TUTORIAL_UNLOCK_PROCEDURAL_LEVEL and tutorial_highest_unlocked_level < LevelManager.FUSION_TUTORIAL_FIRST:
 		tutorial_highest_unlocked_level = LevelManager.FUSION_TUTORIAL_FIRST
@@ -524,6 +582,9 @@ func reset_main_progress_for_new_game() -> bool:
 	procedural_resume_hint_used = false
 	procedural_best_stars = {}
 	ad_last_counted_level = 0
+	for key in perfect_levels.keys():
+		if String(key).begins_with("p"):
+			perfect_levels.erase(key)
 	if save_game():
 		return true
 	push_warning("SaveManager: NEW GAME reset could not be saved - restoring the previous state.")
@@ -616,3 +677,96 @@ func record_procedural_level_result(level_number: int) -> void:
 	if level_number == procedural_current_level:
 		procedural_current_level += 1
 	save_game()
+
+
+func _dict_or_empty(v: Variant) -> Dictionary:
+	return v if typeof(v) == TYPE_DICTIONARY else {}
+
+
+## --- Daily puzzle (Tier 2). The caller (game.gd via DailyPuzzle) supplies the date key and its day
+## number, so SaveManager keeps zero dependencies on other scripts (D6).
+
+func is_daily_completed(key: String) -> bool:
+	return daily_results.has(key)
+
+
+func get_daily_stars(key: String) -> int:
+	return int(daily_results.get(key, {}).get("stars", 0))
+
+
+## Best stars per date are kept; the streak advances only on the FIRST completion of a day and only
+## stays alive when that day directly follows the previous completed day.
+func record_daily_result(key: String, day_number: int, moves: int, stars: int) -> void:
+	var first_today := not daily_results.has(key)
+	var prev: Dictionary = daily_results.get(key, {})
+	if first_today or stars > int(prev.get("stars", 0)):
+		daily_results[key] = {"stars": stars, "moves": moves}
+	if first_today:
+		daily_streak = daily_streak + 1 if day_number == daily_last_day + 1 else 1
+		daily_last_day = maxi(daily_last_day, day_number)
+		daily_best_streak = maxi(daily_best_streak, daily_streak)
+	save_game()
+
+
+## The streak shown on the menu: still alive if the last completion was today or yesterday.
+func current_daily_streak(today_day_number: int) -> int:
+	return daily_streak if today_day_number - daily_last_day <= 1 else 0
+
+
+func start_daily_resume(key: String) -> void:
+	daily_resume_key = key
+	daily_resume_orientations = {}
+	daily_resume_move_count = 0
+	daily_resume_hint_used = false
+	save_game()
+
+
+func update_daily_resume_state(orientations: Dictionary, move_count: int) -> void:
+	var serializable := {}
+	for pos in orientations:
+		serializable["%d,%d" % [pos.x, pos.y]] = int(orientations[pos])
+	daily_resume_orientations = serializable
+	daily_resume_move_count = move_count
+	save_game()
+
+
+func get_daily_resume_orientations() -> Dictionary:
+	var result := {}
+	for key in daily_resume_orientations:
+		var parts := String(key).split(",")
+		if parts.size() == 2 and parts[0].is_valid_int() and parts[1].is_valid_int():
+			result[Vector2i(int(parts[0]), int(parts[1]))] = int(daily_resume_orientations[key])
+	return result
+
+
+func mark_daily_hint_used() -> void:
+	daily_resume_hint_used = true
+	save_game()
+
+
+## --- Perfect solves and achievements (Tier 2) ---
+
+## Returns true when this identity was not perfect before (and saves).
+func record_perfect(identity: String) -> bool:
+	if perfect_levels.has(identity):
+		return false
+	perfect_levels[identity] = true
+	save_game()
+	return true
+
+
+func perfect_count() -> int:
+	return perfect_levels.size()
+
+
+func is_achievement_unlocked(id: String) -> bool:
+	return achievements.has(id)
+
+
+## Returns true when newly unlocked (and saves).
+func unlock_achievement(id: String, unix_time: int) -> bool:
+	if achievements.has(id):
+		return false
+	achievements[id] = unix_time
+	save_game()
+	return true

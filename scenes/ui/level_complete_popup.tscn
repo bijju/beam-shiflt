@@ -109,6 +109,16 @@ theme_override_font_sizes/font_size = 22
 theme_override_colors/font_color = Color(0.4, 0.75, 1, 1)
 text = "HINT USED"
 
+[node name="NotesLabel" type="Label" parent="SafeMargin/CenterContainer/Panel/Margin/VBox"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+horizontal_alignment = 1
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 24
+theme_override_colors/font_color = Color(1, 0.84, 0.35, 1)
+text = "PERFECT!"
+
 [node name="MovesRow" type="HBoxContainer" parent="SafeMargin/CenterContainer/Panel/Margin/VBox"]
 layout_mode = 2
 alignment = 1

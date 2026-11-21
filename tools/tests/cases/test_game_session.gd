@@ -173,6 +173,8 @@ func test_hint_free_and_exhaustion() -> void:
 	var game := await _game()
 	ok(game._hint_button.visible)
 	var shown := watch(game._hint.hint_shown)
+	game._on_hint_pressed() # Hint Phase 2: the first press is the free target nudge
+	eq(shown.size(), 0)
 	game._on_hint_pressed()
 	eq(shown.size(), 1)
 	ok(game._hint_used_this_attempt)
@@ -214,6 +216,8 @@ func test_hint_gated_by_rewarded_ad() -> void:
 	var game := await _game()
 	ok(game._hint.permission_provider.is_valid(), "ads required for the hint")
 	var shown := watch(game._hint.hint_shown)
+	game._on_hint_pressed() # free nudge first (never asks for an ad)
+	ok(not game._rewarded_this_level)
 	game._on_hint_pressed()
 	await frames(4)
 	eq(shown.size(), 1, "granted after the reward callback")

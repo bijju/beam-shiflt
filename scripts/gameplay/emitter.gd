@@ -31,3 +31,4 @@ func _draw() -> void:
 	var left := center + Vector2(cos(angle + 2.5), sin(angle + 2.5)) * (cell_size * 0.22)
 	var right := center + Vector2(cos(angle - 2.5), sin(angle - 2.5)) * (cell_size * 0.22)
 	draw_polygon(PackedVector2Array([tip, left, right]), PackedColorArray([body_color, body_color, body_color]))
+	ColorGlyph.draw(self, beam_color, center, cell_size * 0.34)

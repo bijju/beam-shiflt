@@ -18,6 +18,8 @@ signal level_select_pressed
 @onready var _moves_label: Label = %MovesValueLabel
 @onready var _era_transition_label: Label = %EraTransitionLabel
 @onready var _hint_used_label: Label = %HintUsedLabel
+## Tier 2: PERFECT / daily streak / newly unlocked achievements (gold, empty = hidden).
+@onready var _notes_label: Label = %NotesLabel
 @onready var _best_moves_row: HBoxContainer = %BestMovesRow
 @onready var _best_moves_label: Label = %BestMovesValueLabel
 @onready var _stars: Array[TextureRect] = [%Star1, %Star2, %Star3]
@@ -74,6 +76,12 @@ func show_result(moves_used: int, stars: int, has_next_level: bool, best_moves: 
 	_hint_used_label.visible = hint_used
 	_stars[0].get_parent().visible = show_stars
 	show()
+
+
+## Extra result lines (Tier 2): set by game.gd right before show_result(); "" hides the label.
+func set_notes(text: String) -> void:
+	_notes_label.text = text
+	_notes_label.visible = text != ""
 
 
 ## Era 2+ QA/Hardening pass: swaps this popup's panel art per the current

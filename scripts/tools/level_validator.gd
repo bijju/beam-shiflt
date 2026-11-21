@@ -25,6 +25,7 @@ static func validate(level_data: LevelData) -> Dictionary:
 	_check_portals(level_data, errors)
 	_check_switches_and_gates(level_data, errors, warnings)
 	_check_receivers_and_remote_emitters(level_data, errors, warnings)
+	_check_tier3_mechanics(level_data, errors)
 
 	if errors.is_empty():
 		_check_rotatable_pieces(level_data, warnings)
@@ -158,3 +159,21 @@ static func _check_trivial_solution(level_data: LevelData, warnings: Array[Strin
 
 static func _type_name(tile_type: GridTypes.TileType) -> String:
 	return GridTypes.TileType.keys()[tile_type]
+
+
+
+## Tier 3 opt-in fields: linked mirrors, multi-beam targets, chain fusion nodes.
+static func _check_tier3_mechanics(level_data: LevelData, errors: Array[String]) -> void:
+	var groups := {}
+	for t in level_data.tiles:
+		if t.rotation_link_id != "":
+			if t.tile_type != GridTypes.TileType.MIRROR or not t.rotatable:
+				errors.append("Linked tile at %s must be a rotatable MIRROR (got %s)." % [t.position, _type_name(t.tile_type)])
+			groups[t.rotation_link_id] = int(groups.get(t.rotation_link_id, 0)) + 1
+		if t.required_beams != 1 and (t.tile_type != GridTypes.TileType.TARGET or t.required_beams < 1 or t.required_beams > 4):
+			errors.append("required_beams %d at %s is only valid on a TARGET, 1-4." % [t.required_beams, t.position])
+		if t.accepts_composite and t.tile_type != GridTypes.TileType.FUSION:
+			errors.append("accepts_composite at %s is only valid on a FUSION node." % t.position)
+	for link in groups:
+		if int(groups[link]) < 2:
+			errors.append("Rotation link '%s' has only one mirror (a link needs at least two)." % link)

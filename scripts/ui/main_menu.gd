@@ -48,6 +48,7 @@ const MAIN_BUTTON_ASPECT := 4.1
 const SETTINGS_COLUMN := 144.0
 const HERO_GAP := 20.0
 const BOTTOM_BREATHING := 28.0
+const SECONDARY_ROW_SCALE := 0.72
 
 @onready var _logo: TextureRect = %Logo
 @onready var _preview_frame: Control = %PreviewFrame
@@ -63,6 +64,10 @@ const BOTTOM_BREATHING := 28.0
 @onready var _settings_button: BaseButton = %SettingsButton
 @onready var _quit_button: Button = %QuitButton
 @onready var _about_button: Button = %AboutButton
+## Tier 2: a half-height row under the main stack - today's daily puzzle and the Records screen.
+@onready var _secondary_row: HBoxContainer = %SecondaryRow
+@onready var _daily_button: Button = %DailyButton
+@onready var _records_button: Button = %RecordsButton
 @onready var _qa_spacer: Control = %QASpacer
 ## QA/dev-only - see DECISIONS.md D85. Not part of the normal player-
 ## facing flow; visibility is gated in _ready() below.
@@ -77,11 +82,14 @@ func _ready() -> void:
 	_quit_button.pressed.connect(func() -> void: GameManager.quit_game())
 	_about_button.pressed.connect(func() -> void: GameManager.go_to_about())
 	_qa_level_select_button.pressed.connect(func() -> void: GameManager.go_to_level_select())
+	_daily_button.pressed.connect(func() -> void: GameManager.start_daily())
+	_records_button.pressed.connect(func() -> void: GameManager.go_to_achievements())
+	_refresh_daily_button()
 
 	# Centralized UI SFX (see AUDIO_SYSTEM.md): one extra signal connection
 	# per button, calling AudioManager directly - never a second navigation
 	# path, never a duplicated AudioStreamPlayer.
-	for button in [_play_button, _continue_button, _tutorial_button, _settings_button, _about_button, _quit_button, _qa_level_select_button]:
+	for button in [_play_button, _continue_button, _tutorial_button, _settings_button, _about_button, _quit_button, _qa_level_select_button, _daily_button, _records_button]:
 		button.pressed.connect(AudioManager.play_ui_button_press)
 
 	# Phase 3 (Procedural Generator V1, see PROCEDURAL_GENERATION.md):
@@ -199,10 +207,20 @@ func _size_main_buttons(safe_w: float, safe_h: float, logo_h: float) -> void:
 	var preview_h := safe_w * PREVIEW_WIDTH_FRACTION_PREFERRED / PREVIEW_BOARD_ASPECT
 	var sep := float(_button_group.get_theme_constant("separation"))
 	var left := safe_h - logo_h - preview_h - HERO_GAP * 2.0 - BOTTOM_BREATHING
-	var h := clampf((left - sep * 3.0) / 4.0, MAIN_BUTTON_MIN_H, MAIN_BUTTON_MAX_H)
+	# Four full-height buttons plus the half-height DAILY/RECORDS row (SECONDARY_ROW_SCALE of a button).
+	var h := clampf((left - sep * 4.0) / (4.0 + SECONDARY_ROW_SCALE), MAIN_BUTTON_MIN_H, MAIN_BUTTON_MAX_H)
 	var w := minf(h * MAIN_BUTTON_ASPECT, safe_w - SETTINGS_COLUMN * 2.0)
 	for b: Button in [_continue_button, _play_button, _tutorial_button, _about_button]:
 		b.custom_minimum_size = Vector2(w, h)
+	var row_sep := float(_secondary_row.get_theme_constant("separation"))
+	for b: Button in [_daily_button, _records_button]:
+		b.custom_minimum_size = Vector2((w - row_sep) * 0.5, h * SECONDARY_ROW_SCALE)
+
+
+## DAILY reads "DAILY DONE" once today's board is solved (it stays playable for a better result).
+func _refresh_daily_button() -> void:
+	var key := DailyPuzzle.today_key()
+	_daily_button.text = "DAILY DONE" if SaveManager.is_daily_completed(key) else "DAILY"
 
 
 ## Phase 4 (D102): a one-time, non-blocking "NEW TUTORIAL: FUSION" note the first time the Fusion tutorial pack is

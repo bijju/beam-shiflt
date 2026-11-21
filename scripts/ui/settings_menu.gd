@@ -12,6 +12,10 @@ const TEXTURE_TOGGLE_OFF := preload("res://assets/ui/settings/bs_ui_toggle_off_r
 @onready var _sound_toggle_icon: TextureRect = %SoundToggleIcon
 @onready var _music_toggle: Button = %MusicToggle
 @onready var _music_toggle_icon: TextureRect = %MusicToggleIcon
+@onready var _haptics_toggle: Button = %HapticsToggle
+@onready var _haptics_toggle_icon: TextureRect = %HapticsToggleIcon
+@onready var _color_assist_toggle: Button = %ColorAssistToggle
+@onready var _color_assist_toggle_icon: TextureRect = %ColorAssistToggleIcon
 @onready var _back_button: Button = %BackButton
 @onready var _store_section: Control = %StoreSection
 @onready var _buy_button: Button = %BuyNoForcedAdsButton
@@ -178,6 +182,15 @@ func _ready_audio_rows() -> void:
 
 	_sound_toggle.toggled.connect(_on_sound_toggled)
 	_music_toggle.toggled.connect(_on_music_toggled)
+
+	# Vibration only exists where the device can vibrate; Colour Assist everywhere.
+	_haptics_toggle.get_parent().visible = Haptics.is_supported()
+	_haptics_toggle.button_pressed = SaveManager.haptics_enabled
+	_color_assist_toggle.button_pressed = SaveManager.color_assist_enabled
+	_update_toggle_icon(_haptics_toggle_icon, _haptics_toggle.button_pressed)
+	_update_toggle_icon(_color_assist_toggle_icon, _color_assist_toggle.button_pressed)
+	_haptics_toggle.toggled.connect(_on_haptics_toggled)
+	_color_assist_toggle.toggled.connect(_on_color_assist_toggled)
 	_back_button.pressed.connect(func() -> void: GameManager.go_to_main_menu())
 	_back_button.pressed.connect(AudioManager.play_ui_back)
 
@@ -193,6 +206,21 @@ func _on_music_toggled(enabled: bool) -> void:
 	SaveManager.music_enabled = enabled
 	SaveManager.save_game()
 	_update_toggle_icon(_music_toggle_icon, enabled)
+
+
+func _on_haptics_toggled(enabled: bool) -> void:
+	SaveManager.haptics_enabled = enabled
+	SaveManager.save_game()
+	_update_toggle_icon(_haptics_toggle_icon, enabled)
+	if enabled:
+		Haptics.target_activated() # a sample pulse, so the player feels what they turned on
+
+
+func _on_color_assist_toggled(enabled: bool) -> void:
+	SaveManager.color_assist_enabled = enabled
+	SaveManager.save_game()
+	ColorGlyph.enabled = enabled
+	_update_toggle_icon(_color_assist_toggle_icon, enabled)
 
 
 func _update_toggle_icon(icon: TextureRect, enabled: bool) -> void:

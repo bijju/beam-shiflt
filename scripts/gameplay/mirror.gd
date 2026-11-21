@@ -24,6 +24,14 @@ var rotatable: bool = true:
 		rotatable = value
 		queue_redraw()
 
+## Tier 3 linked mirrors: the group letter (A, B, ...) drawn as a chain badge; "" = not linked.
+var link_label: String = "":
+	set(value):
+		link_label = value
+		queue_redraw()
+
+const COLOR_LINK := Color(0.72, 0.5, 1.0)
+
 const TINT_ROTATABLE := Color(1, 1, 1, 1)
 const TINT_FIXED := Color(0.72, 0.72, 0.76, 1)
 
@@ -75,10 +83,26 @@ func _draw() -> void:
 	draw_texture_rect(MIRROR_TEXTURE, Rect2(-half, Vector2(cell_size, cell_size)), false, tint)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
+	if link_label != "":
+		_draw_link_badge()
+
 	if not rotatable:
 		var lock_size := cell_size * 0.3
 		var lock_pos := Vector2(cell_size, cell_size) - lock_size * Vector2(1.05, 1.05)
 		draw_texture_rect(LOCK_ICON_TEXTURE, Rect2(lock_pos, Vector2(lock_size, lock_size)), false)
+
+
+## The group letter in a violet-ringed disc in the top-left corner: every mirror with the same letter
+## turns together. Violet is a colour no beam uses, so the badge never reads as beam data.
+func _draw_link_badge() -> void:
+	var d := cell_size * 0.32
+	var c := Vector2(d, d) * 0.62
+	draw_circle(c, d * 0.5, Color(0.03, 0.04, 0.07, 0.92))
+	draw_arc(c, d * 0.5, 0.0, TAU, 24, COLOR_LINK, maxf(2.0, cell_size * 0.03), true)
+	var font: Font = ThemeDB.fallback_font
+	var fs := maxi(9, int(d * 0.62))
+	var ts := font.get_string_size(link_label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+	draw_string(font, c + Vector2(-ts.x * 0.5, font.get_ascent(fs) * 0.5 - font.get_descent(fs) * 0.25), link_label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, COLOR_LINK.lightened(0.35))
 
 
 func _gui_input(event: InputEvent) -> void:

@@ -72,7 +72,7 @@ text = "Sound"
 [node name="SoundToggle" type="Button" parent="SafeMargin/CenterContainer/Panel/Margin/VBox/SoundRow"]
 unique_name_in_owner = true
 layout_mode = 2
-custom_minimum_size = Vector2(300, 120)
+custom_minimum_size = Vector2(260, 96)
 toggle_mode = true
 flat = true
 text = ""
@@ -104,12 +104,76 @@ text = "Music"
 [node name="MusicToggle" type="Button" parent="SafeMargin/CenterContainer/Panel/Margin/VBox/MusicRow"]
 unique_name_in_owner = true
 layout_mode = 2
-custom_minimum_size = Vector2(300, 120)
+custom_minimum_size = Vector2(260, 96)
 toggle_mode = true
 flat = true
 text = ""
 
 [node name="MusicToggleIcon" type="TextureRect" parent="SafeMargin/CenterContainer/Panel/Margin/VBox/MusicRow/MusicToggle"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("4")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="HapticsRow" type="HBoxContainer" parent="SafeMargin/CenterContainer/Panel/Margin/VBox"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/separation = 24
+
+[node name="HapticsLabel" type="Label" parent="SafeMargin/CenterContainer/Panel/Margin/VBox/HapticsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 38
+text = "Vibration"
+
+[node name="HapticsToggle" type="Button" parent="SafeMargin/CenterContainer/Panel/Margin/VBox/HapticsRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 96)
+toggle_mode = true
+flat = true
+text = ""
+
+[node name="HapticsToggleIcon" type="TextureRect" parent="SafeMargin/CenterContainer/Panel/Margin/VBox/HapticsRow/HapticsToggle"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("4")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="ColorAssistRow" type="HBoxContainer" parent="SafeMargin/CenterContainer/Panel/Margin/VBox"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/separation = 24
+
+[node name="ColorAssistLabel" type="Label" parent="SafeMargin/CenterContainer/Panel/Margin/VBox/ColorAssistRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 38
+text = "Colour Assist"
+
+[node name="ColorAssistToggle" type="Button" parent="SafeMargin/CenterContainer/Panel/Margin/VBox/ColorAssistRow"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(260, 96)
+toggle_mode = true
+flat = true
+text = ""
+
+[node name="ColorAssistToggleIcon" type="TextureRect" parent="SafeMargin/CenterContainer/Panel/Margin/VBox/ColorAssistRow/ColorAssistToggle"]
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 15

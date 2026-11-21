@@ -18,3 +18,4 @@ func _draw() -> void:
 	var rect := Rect2(Vector2(margin, margin), Vector2(cell_size - margin * 2, cell_size - margin * 2))
 	draw_rect(rect, color, false, 5.0)
 	draw_rect(rect, Color(color.r, color.g, color.b, 0.18), true)
+	ColorGlyph.draw(self, output_color, Vector2(cell_size, cell_size) * 0.5, cell_size * 0.34)

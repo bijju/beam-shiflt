@@ -17,6 +17,8 @@ extends Control
 @onready var _back_button: Button = %BackButton
 @onready var _reset_button: Button = %ResetButton
 @onready var _pause_button: Button = %PauseButton
+## Undo (Tier 1 gameplay pass): restores the last move's tile. Never refunds a move (stars stay honest).
+@onready var _undo_button: Button = %UndoButton
 ## Phase 3 (Procedural Generator V1) - QA-only, see LevelManager.
 ## SHOW_PROCEDURAL_QA_NEXT_BUTTON's own doc comment for exactly what this
 ## does and does not touch.
@@ -78,6 +80,10 @@ var _completion_pending: bool = false
 ## Generator version of the procedural puzzle currently loaded (set by _load_current_level;
 ## the completion branch must read the SAME version the puzzle was generated with).
 var _procedural_generator_version: int = ProceduralLevelGenerator.GENERATOR_VERSION
+## Tier 2: the generator result of today's daily board (daily sessions only) and the LevelData of
+## whatever is loaded (Perfect needs the campaign level's solver-verified optimal_moves).
+var _daily_result: Dictionary = {}
+var _loaded_level: LevelData
 
 ## Era 2: fallbacks _apply_era_theme() restores whenever the loaded
 ## level's era resolves to Era 1 (EraTheme.for_era(1) leaves every field
@@ -98,6 +104,8 @@ func _ready() -> void:
 
 	_grid.move_made.connect(_on_move_made)
 	_grid.level_solved.connect(_on_level_solved)
+	_grid.move_undone.connect(_on_move_undone)
+	_grid.simulation_updated.connect(_refresh_undo_button)
 	_complete_popup.next_level_pressed.connect(_on_next_level_pressed)
 	_complete_popup.retry_pressed.connect(_on_retry_pressed)
 	_complete_popup.level_select_pressed.connect(_on_level_select_pressed)
@@ -110,9 +118,12 @@ func _ready() -> void:
 	_back_button.pressed.connect(_on_back_pressed)
 	_reset_button.pressed.connect(_on_reset_pressed)
 	_pause_button.pressed.connect(_on_pause_pressed)
+	_undo_button.pressed.connect(_on_undo_pressed)
 	_qa_next_button.pressed.connect(_on_qa_next_pressed)
 	_hint = HintManager.new()
 	_hint.bind(_grid)
+	# Hint Phase 2 (Tier 2): nudge -> tile -> ghost ladder everywhere except the scripted tutorials.
+	_hint.progressive = not GameManager.is_tutorial_mode
 	_hint.hint_unavailable.connect(_on_hint_unavailable)
 	_hint.hint_shown.connect(_on_hint_granted)
 	_hint_button.pressed.connect(_on_hint_pressed)
@@ -286,6 +297,29 @@ func _load_current_level(force_fresh: bool = false) -> void:
 		_apply_era_theme(1) # the level editor is a dev-only tool, unthemed for now
 		_grid.load_level(level_data)
 		_hint.configure({})
+	elif GameManager.is_daily_mode:
+		# Daily puzzle (Tier 2, DailyPuzzle): the date picks a procedural level; the existing generator
+		# builds it. Own resume slot (SaveManager.daily_*); never touches the main run.
+		var key: String = GameManager.current_daily_key
+		var daily_level := DailyPuzzle.level_for_key(key)
+		var daily_version := DailyPuzzle.generator_version_for(daily_level)
+		_procedural_generator_version = daily_version
+		_daily_result = LevelManager.get_procedural_generation_result(daily_level, daily_version)
+		level_data = _daily_result["level_data"]
+		_hint.configure(_daily_result.get("solution_orientations", {}))
+		_level_label.text = "DAILY\n%s" % DailyPuzzle.short_label(key)
+		_apply_era_theme(EraTheme.get_era_for_level(daily_level))
+		_grid.load_level(level_data)
+		_pause_menu.set_level_select_visible(false)
+		_complete_popup.set_navigation_label("MAIN MENU")
+		var identity := DailyPuzzle.resume_identity(key, daily_version)
+		if not force_fresh and SaveManager.daily_resume_key == identity:
+			_grid.restore_orientations(SaveManager.get_daily_resume_orientations())
+			moves_used = SaveManager.daily_resume_move_count
+			_hint_used_this_attempt = SaveManager.daily_resume_hint_used
+			_update_moves_label()
+		else:
+			SaveManager.start_daily_resume(identity)
 	elif GameManager.is_procedural_mode:
 		# Phase 3 (Procedural Generator V1, see PROCEDURAL_GENERATION.md):
 		# never entered_via_level_select (there is no procedural Level
@@ -376,10 +410,12 @@ func _load_current_level(force_fresh: bool = false) -> void:
 			else:
 				SaveManager.start_campaign_resume(current_level_id)
 
+	_loaded_level = level_data
 	_complete_popup.hide()
 	_refresh_hint_button()
 	_configure_hint_permission()
 	_hint_attention_restart()
+	_refresh_undo_button()
 
 
 ## Era 2: applies the given era's themed gameplay background, HUD bars,
@@ -429,12 +465,22 @@ func _on_move_made() -> void:
 	_update_moves_label()
 	if GameManager.is_tutorial_mode:
 		_tutorial.notify_move_made()
-	elif GameManager.is_procedural_mode:
+	else:
+		_persist_resume_state()
+
+
+## Resume persistence after a move or an undo (both change orientations). Event-driven, never per frame.
+func _persist_resume_state() -> void:
+	if GameManager.is_tutorial_mode:
+		return
+	if GameManager.is_procedural_mode:
 		# Phase 3: same event-driven persistence pattern as the campaign
 		# branch below, against the procedural resume fields instead. A V3
 		# QA prototype session (D94) never persists anything.
 		if not _is_v3_session():
 			SaveManager.update_procedural_resume_state(_grid.tile_orientations, moves_used)
+	elif GameManager.is_daily_mode:
+		SaveManager.update_daily_resume_state(_grid.tile_orientations, moves_used)
 	elif not GameManager.is_editor_playtest and not GameManager.entered_via_level_select:
 		# Phase 2 (Direct Play + Continue Flow, see DECISIONS.md D85):
 		# event-driven persistence - once per accepted move, never per
@@ -469,6 +515,10 @@ func _on_level_solved() -> void:
 	var show_stars := true
 	var has_next := false
 	var best_moves := -1
+	# Tier 2: Perfect needs a PROVEN optimum (StarScoring.is_perfect); "" = this session cannot earn it.
+	var perfect_identity := ""
+	var proven_optimal := -1
+	var notes: PackedStringArray = []
 	# Era 2: must be read BEFORE record_campaign_level_result() below
 	# marks this level completed, or "first time completing Level 100"
 	# could never be detected (a replay would look identical to the
@@ -488,6 +538,7 @@ func _on_level_solved() -> void:
 	var era_transition := (
 		not GameManager.is_editor_playtest
 		and not GameManager.is_procedural_mode
+		and not GameManager.is_daily_mode
 		and EraTheme.get_era_for_level(current_level_id) < EraTheme.get_era_for_level(current_level_id + 1)
 		and not SaveManager.is_campaign_level_completed(current_level_id)
 	)
@@ -501,6 +552,16 @@ func _on_level_solved() -> void:
 		# level_id, so the threshold math is duplicated here on purpose
 		# (see LevelManager.TWO_STAR_MOVE_MARGIN for the source of truth).
 		stars = StarScoring.stars_for(GameManager.editor_level_data.optimal_moves, moves_snapshot, false)
+	elif GameManager.is_daily_mode:
+		var key: String = GameManager.current_daily_key
+		var daily_optimal := StarScoring.authoritative_optimal(_daily_result["level_data"], _daily_result)
+		stars = StarScoring.stars_for(daily_optimal, moves_snapshot, _hint_used_this_attempt)
+		SaveManager.record_daily_result(key, DailyPuzzle.day_number(key), moves_snapshot, stars)
+		perfect_identity = "d" + key
+		proven_optimal = StarScoring.verified_optimal(_daily_result["level_data"], _daily_result)
+		var streak := SaveManager.current_daily_streak(DailyPuzzle.day_number(DailyPuzzle.today_key()))
+		if streak > 0:
+			notes.append("DAILY STREAK: %d" % streak)
 	elif GameManager.is_procedural_mode:
 		# Star scoring is centralized in StarScoring (D102). A V3/Fusion QA session shows NO stars and records
 		# nothing; a legitimate procedural completion scores against the authoritative optimal of the exact
@@ -517,11 +578,22 @@ func _on_level_solved() -> void:
 			SaveManager.record_procedural_level_result(procedural_level_number)
 			AdManager.register_completion(procedural_level_number)
 			has_next = procedural_level_number < LevelManager.get_procedural_level_count()
+			perfect_identity = "p%d|%d" % [procedural_level_number, _procedural_generator_version]
+			proven_optimal = StarScoring.verified_optimal(gen_result["level_data"], gen_result)
 	else:
 		stars = LevelManager.calculate_campaign_stars(current_level_id, moves_snapshot, _hint_used_this_attempt)
 		SaveManager.record_campaign_level_result(current_level_id, moves_snapshot, stars, LevelManager.get_campaign_level_count())
 		has_next = current_level_id < LevelManager.get_campaign_level_count()
 		best_moves = SaveManager.get_campaign_best_moves(current_level_id)
+		perfect_identity = "c%d" % current_level_id
+		proven_optimal = StarScoring.verified_optimal(_loaded_level)
+
+	if perfect_identity != "" and StarScoring.is_perfect(proven_optimal, moves_snapshot, _hint_used_this_attempt):
+		SaveManager.record_perfect(perfect_identity)
+		notes.insert(0, "PERFECT!")
+	if not GameManager.is_editor_playtest and not _is_v3_session():
+		for entry in Achievements.evaluate():
+			notes.append("ACHIEVEMENT: %s" % entry["title"])
 
 	await get_tree().create_timer(LEVEL_COMPLETE_DELAY).timeout
 
@@ -529,7 +601,29 @@ func _on_level_solved() -> void:
 		return # scene gone, or a Reset/Retry/Next Level already superseded this
 	_completion_pending = false
 	AudioManager.play_level_complete()
+	_complete_popup.set_notes("\n".join(notes))
 	_complete_popup.show_result(moves_snapshot, stars, has_next, best_moves, era_transition, _hint_used_this_attempt and show_stars, show_stars)
+
+
+## Tutorials never show Undo (their steps are scripted); everywhere else it follows can_undo().
+func _refresh_undo_button() -> void:
+	_undo_button.visible = not GameManager.is_tutorial_mode
+	var usable: bool = _grid.can_undo() and not _complete_popup.visible
+	_undo_button.disabled = not usable
+	_undo_button.modulate.a = 1.0 if usable else 0.35
+
+
+func _on_undo_pressed() -> void:
+	if _complete_popup.visible or _tutorial_complete_popup.visible or GameManager.is_tutorial_mode:
+		return
+	if _grid.undo_last_move():
+		AudioManager.play_ui_button_press()
+
+
+## The move counter is NOT refunded: undo is a convenience, not a way to buy back moves for stars.
+func _on_move_undone() -> void:
+	_persist_resume_state()
+	_refresh_undo_button()
 
 
 func _on_reset_pressed() -> void:
@@ -706,6 +800,7 @@ func _on_tutorial_finished() -> void:
 	var tutorial_id := GameManager.current_tutorial_id
 	var total := LevelManager.get_tutorial_level_count()
 	SaveManager.record_tutorial_level_result(tutorial_id, total)
+	Achievements.evaluate()
 
 	await get_tree().create_timer(LEVEL_COMPLETE_DELAY).timeout
 
@@ -849,7 +944,9 @@ func _on_hint_granted(_pos: Vector2i) -> void:
 	if GameManager.is_tutorial_mode or GameManager.is_editor_playtest or _is_v3_session():
 		return
 	_hint_used_this_attempt = true
-	if GameManager.is_procedural_mode:
+	if GameManager.is_daily_mode:
+		SaveManager.mark_daily_hint_used()
+	elif GameManager.is_procedural_mode:
 		SaveManager.mark_hint_used(true)
 	elif not GameManager.entered_via_level_select:
 		SaveManager.mark_hint_used(false)
@@ -885,7 +982,8 @@ func _interstitial_eligible_session() -> bool:
 ## Normal procedural play: a hint needs a rewarded ad (unless ads are unsupported here or
 ## the QA bypass is on). Everything else keeps the free Phase 1 hint.
 func _configure_hint_permission() -> void:
-	if _interstitial_eligible_session() and AdManager.hint_requires_ad():
+	# Daily (Tier 2) follows normal play for the hint price, but never shows an interstitial.
+	if (_interstitial_eligible_session() or GameManager.is_daily_mode) and AdManager.hint_requires_ad():
 		_hint.permission_provider = _hint_permission
 	else:
 		_hint.permission_provider = Callable()

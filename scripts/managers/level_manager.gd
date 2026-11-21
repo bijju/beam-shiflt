@@ -251,6 +251,14 @@ const TUTORIAL_LEVEL_PATHS: Array[String] = [
 	"res://levels/tutorial/t32.gd",
 	"res://levels/tutorial/t33.gd",
 	"res://levels/tutorial/t34.gd",
+	# Lab pack (Tier 3 gameplay pass): linked mirrors (T35-T36), multi-beam targets (T37-T38),
+	# chain Fusion (T39-T40). See LAB_TUTORIAL_FIRST.
+	"res://levels/tutorial/t35.gd",
+	"res://levels/tutorial/t36.gd",
+	"res://levels/tutorial/t37.gd",
+	"res://levels/tutorial/t38.gd",
+	"res://levels/tutorial/t39.gd",
+	"res://levels/tutorial/t40.gd",
 ]
 
 ## Fusion tutorial pack (T21-T28, Fusion Phase 3, D101). Normal procedural progression
@@ -268,6 +276,15 @@ const FUSION_TUTORIAL_UNLOCK_PROCEDURAL_LEVEL := 150
 const SELECTOR_TUTORIAL_FIRST := 29
 const SELECTOR_TUTORIAL_LAST := 34
 const SELECTOR_TUTORIAL_UNLOCK_PROCEDURAL_LEVEL := 1900
+
+## Lab tutorial pack (T35-T40, Tier 3 gameplay pass): the three opt-in mechanics (linked mirrors,
+## multi-beam targets, chain Fusion). Not an era and not part of procedural progression (no generator
+## version places these mechanics yet): T35 opens once real progression reaches
+## LAB_TUTORIAL_UNLOCK_PROCEDURAL_LEVEL (the Fusion audience, since T39-T40 build on Fusion) or once
+## T34 is done; T36-T40 are sequential. The QA flag opens all of them. Never a gate on anything.
+const LAB_TUTORIAL_FIRST := 35
+const LAB_TUTORIAL_LAST := 40
+const LAB_TUTORIAL_UNLOCK_PROCEDURAL_LEVEL := 200
 
 ## Phase 3 (Procedural Generator V1, see PROCEDURAL_GENERATION.md):
 ## TEMPORARY QA-only flag for the small "NEXT" skip button on the shared
@@ -489,6 +506,8 @@ func get_tutorial_level_count() -> int:
 ## rule". Generalizes to future eras: an era N tutorial additionally
 ## requires campaign level (N-1)*100 completed.
 func is_tutorial_level_selectable(tutorial_level_id: int) -> bool:
+	if tutorial_level_id >= LAB_TUTORIAL_FIRST and tutorial_level_id <= LAB_TUTORIAL_LAST:
+		return is_lab_tutorial_selectable(tutorial_level_id)
 	if tutorial_level_id >= SELECTOR_TUTORIAL_FIRST and tutorial_level_id <= SELECTOR_TUTORIAL_LAST:
 		return is_selector_tutorial_selectable(tutorial_level_id)
 	if tutorial_level_id >= FUSION_TUTORIAL_FIRST and tutorial_level_id <= FUSION_TUTORIAL_LAST:
@@ -524,6 +543,14 @@ func is_selector_tutorial_selectable(tutorial_level_id: int) -> bool:
 	if tutorial_level_id == SELECTOR_TUTORIAL_FIRST:
 		return SaveManager.procedural_current_level >= SELECTOR_TUTORIAL_UNLOCK_PROCEDURAL_LEVEL \
 			or SaveManager.is_tutorial_level_unlocked(tutorial_level_id)
+	return SaveManager.is_tutorial_level_unlocked(tutorial_level_id)
+
+
+func is_lab_tutorial_selectable(tutorial_level_id: int) -> bool:
+	if UNLOCK_ALL_ERA_2_TUTORIALS_FOR_TESTING:
+		return true
+	if tutorial_level_id == LAB_TUTORIAL_FIRST:
+		return SaveManager.procedural_current_level >= LAB_TUTORIAL_UNLOCK_PROCEDURAL_LEVEL 			or SaveManager.is_tutorial_level_unlocked(tutorial_level_id)
 	return SaveManager.is_tutorial_level_unlocked(tutorial_level_id)
 
 

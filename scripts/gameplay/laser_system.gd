@@ -189,6 +189,7 @@ static func simulate(level_data: LevelData, tile_orientations: Dictionary, gate_
 	var activated_link_ids: Dictionary = {} # Era 2
 	var selector_hits: Dictionary = {} # pos -> {color -> true}: beams ROUTED this pass (Selector Phase S1)
 	var fusion_inputs: Dictionary = {} # pos -> {incoming side (Direction) -> {color -> true}} (Fusion Phase 1)
+	var target_sides: Dictionary = {} # pos -> {incoming side -> true}, multi-beam targets only (Tier 3)
 
 	# Shared across every beam branch this pass: if any branch reaches a
 	# state another branch (or itself) already visited, its future path
@@ -304,7 +305,8 @@ static func simulate(level_data: LevelData, tile_orientations: Dictionary, gate_
 				# side is simply absorbed (no input). Only RED/GREEN/BLUE are valid inputs.
 				segments[-1].append(pos)
 				var entry_side: int = GridTypes.opposite_direction(dir)
-				if entry_side != _fusion_output_dir(fusions[pos], tile_orientations) and GridTypes.is_fusion_input_color(color):
+				var input_ok: bool = GridTypes.is_chain_fusion_input_color(color) if fusions[pos].accepts_composite else GridTypes.is_fusion_input_color(color)
+				if entry_side != _fusion_output_dir(fusions[pos], tile_orientations) and input_ok:
 					if not fusion_inputs.has(pos):
 						fusion_inputs[pos] = {}
 					if not fusion_inputs[pos].has(entry_side):
@@ -386,12 +388,24 @@ static func simulate(level_data: LevelData, tile_orientations: Dictionary, gate_
 				var target_tile: TilePlacement = targets[pos]
 				segments[-1].append(pos)
 				if GridTypes.target_accepts_color(target_tile.color, color):
-					activated_targets[pos] = true
+					if target_tile.required_beams <= 1:
+						activated_targets[pos] = true
+					else:
+						# Multi-beam target (Tier 3): count distinct ENTRY sides; resolved after the pass.
+						if not target_sides.has(pos):
+							target_sides[pos] = {}
+						target_sides[pos][GridTypes.opposite_direction(dir)] = true
 				continue # beam continues past a target so one beam can activate several in sequence
 
 			# empty cell: keep stepping, no segment point recorded
 
 		beams_out.append({"segments": segments, "color": color})
+
+	var target_beam_counts: Dictionary = {} # pos -> distinct accepted entry sides (multi-beam targets)
+	for tpos in target_sides:
+		target_beam_counts[tpos] = target_sides[tpos].size()
+		if target_sides[tpos].size() >= targets[tpos].required_beams:
+			activated_targets[tpos] = true
 
 	var required_count := 0
 	var required_activated := 0
@@ -413,7 +427,7 @@ static func simulate(level_data: LevelData, tile_orientations: Dictionary, gate_
 		var seen_colors: Array = seen.keys()
 		seen_colors.sort()
 		fusion_input_masks[fpos] = seen_colors
-		var fused := GridTypes.combine_beam_colors(seen_colors)
+		var fused := GridTypes.combine_beam_channels(seen_colors) if fusions[fpos].accepts_composite else GridTypes.combine_beam_colors(seen_colors)
 		if fused >= 0:
 			fusion_colors[fpos] = fused
 
@@ -438,6 +452,7 @@ static func simulate(level_data: LevelData, tile_orientations: Dictionary, gate_
 		"fusion_input_sides": fusion_inputs,
 		"fusion_states": fusion_states.duplicate(),
 		"selector_hits": selector_hits,
+		"target_beam_counts": target_beam_counts,
 	}
 
 

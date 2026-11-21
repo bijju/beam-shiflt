@@ -38,3 +38,19 @@ static func authoritative_optimal(level: LevelData, result: Dictionary = {}) -> 
 	if int(result.get("intended_moves", 0)) > 0:
 		return int(result["intended_moves"])
 	return level.optimal_moves if level != null else 1
+
+
+## "Perfect" (Tier 2): solved in no more than a PROVEN optimum, without a Hint. Only a verified optimum
+## counts - campaign/handcrafted optimal_moves (solver-authored) or a procedural verified_optimal_moves
+## >= 0. An unverified intended_moves (every V5 level, most V4) never awards Perfect: claiming "perfect"
+## against a number that might not be optimal would be dishonest (CLAUDE.md V5 rules).
+static func is_perfect(verified_optimal: int, moves: int, hint_used: bool) -> bool:
+	return verified_optimal > 0 and moves <= verified_optimal and not hint_used
+
+
+## The proven optimum for Perfect, or -1 when none exists. Handcrafted levels (campaign/legacy) are
+## solver-verified by construction; procedural levels only through verified_optimal_moves.
+static func verified_optimal(level: LevelData, result: Dictionary = {}) -> int:
+	if not result.is_empty():
+		return int(result.get("verified_optimal_moves", -1))
+	return level.optimal_moves if level != null else -1

@@ -7031,3 +7031,19 @@ project with an isolated `user://`, never the working tree.
   per-file uncovered line list is in `tools/tests/coverage_report.txt` (generated, git-ignored).
 - This is statement coverage only (no branch coverage) and measures what the tests EXECUTE,
   not what they prove. Real touch/pixel behaviour remains MANUAL TEST REQUIRED.
+
+## Gameplay enhancement pass (D118, 2026-11-21) - AUTOMATED + RENDERED; device checks MANUAL TEST REQUIRED
+
+AUTOMATED: `tools/tests/cases/test_gameplay_tier1.gd` (undo contract, long press, TapGesture timing, haptics gate, glyphs, inspection, settings), `test_gameplay_tier2.gd` (daily determinism/streak/session/resume, Perfect, hint ladder incl. permission, achievements, RECORDS, menu row), `test_gameplay_tier3.gd` (multi-beam/chain rules, opt-in back-compat, link groups in grid/undo/solver/validator, Lab tutorials exhaustively unique + playable through their steps). V1-V5 fingerprint (26 boards) identical to HEAD.
+RENDERED (non-headless 540x960 -> 1080x1920 canvas): HUD Undo plate, Colour Assist glyphs on a V4 and a V5 board, inspection flash, Settings worst case (all sections visible), Main Menu DAILY/RECORDS row, RECORDS, nudge (amber) and ghost, daily completion notes, T36/T37/T40.
+
+MANUAL TEST REQUIRED (real phone):
+- [ ] Long press (0.45 s) on a Fusion/Selector rotates counter-clockwise; a quick tap still rotates clockwise; a drag off the tile does not fire anything odd.
+- [ ] Undo button: disabled state readable; Undo after Continue is unavailable (history cleared) by design.
+- [ ] Vibration strength feels right (18/40/70 ms); the Settings row only appears on the phone.
+- [ ] Colour Assist letters readable at the smallest cell size (~87 px boards).
+- [ ] Tapping a target shows the flash; it never rotates anything.
+- [ ] DAILY rolls over at local midnight; DAILY DONE label; streak survives one day and breaks after a missed day.
+- [ ] Hint ladder with real rewarded ads: the nudge never shows an ad, the tile does, the ghost does not.
+- [ ] RECORDS scrolls on a small phone; Android back returns to the Main Menu.
+- [ ] T35-T40 readable: link letter badge, target pips, chain double ring.

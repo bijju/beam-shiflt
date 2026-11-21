@@ -15,10 +15,24 @@ extends RefCounted
 ## (`permission_provider`, null = free); grant_hint() is what actually reveals a
 ## tile and is the single function a future rewarded-ad / purchased-hint / QA path
 ## calls. The puzzle logic never knows where the permission came from.
+##
+## Hint Phase 2 (Tier 2 gameplay pass): with `progressive` on (normal play, never tutorials) the
+## presses since the last move escalate:
+##   1st press - NUDGE: ring on the unlit required target the next tile serves. Free, never asks for
+##               permission, never emits hint_shown (so it never caps stars).
+##   2nd press - TILE: the Phase 1 tile ring through the permission seam (ad-gated where configured);
+##               emits hint_shown -> the 2-star cap applies exactly as before.
+##   3rd press - GHOST: the hinted tile's solved orientation drawn over it. Free (already paid for).
+## Any accepted move resets the ladder to the nudge.
 
 signal hint_shown(pos: Vector2i)
 signal hint_cleared
 signal hint_unavailable
+## Hint Phase 2: the free first step (a target ring, not a tile) and the free third step (ghost).
+signal target_nudged(pos: Vector2i)
+signal ghost_shown(pos: Vector2i)
+
+enum Stage { NONE, NUDGED, TILE, GHOST }
 
 const NONE := Vector2i(-1, -1)
 const AUTO_CLEAR_SEC := 6.0
@@ -32,6 +46,9 @@ var solution: Dictionary = {}
 var permission_provider: Callable = Callable()
 ## Tutorial hook: Callable() -> Dictionary {"mode": "free"|"target"|"none", "pos": Vector2i}.
 var tutorial_state: Callable = Callable()
+## Hint Phase 2 escalation (see the class doc). Off by default; game.gd turns it on outside tutorials.
+var progressive := false
+var stage: Stage = Stage.NONE
 
 var _shown: Dictionary = {}   # cell -> "pending" (hinted, not yet solved) | "resolved"
 var _active: Vector2i = NONE
@@ -49,6 +66,7 @@ func bind(grid_: GridManager) -> void:
 func configure(solution_: Dictionary) -> void:
 	solution = solution_
 	_shown.clear()
+	stage = Stage.NONE
 	clear_hint()
 
 
@@ -58,6 +76,15 @@ func has_hint_source() -> bool:
 
 ## Permission step (see the class doc). Returns true if a hint was revealed synchronously.
 func request_hint() -> bool:
+	if progressive and not tutorial_state.is_valid():
+		if stage == Stage.NONE:
+			var nudge: Variant = get_nudge_target()
+			if nudge != null:
+				show_nudge(nudge)
+				return true
+		elif stage == Stage.TILE and _active != NONE and _is_wrong(_active):
+			show_ghost(_active)
+			return true
 	if permission_provider.is_valid():
 		permission_provider.call(self)
 		return false # the provider grants later (e.g. after a reward)
@@ -135,9 +162,64 @@ func _rank(cands: Array[Vector2i]) -> Array[Vector2i]:
 	return out
 
 
+func _is_wrong(pos: Vector2i) -> bool:
+	return solution.has(pos) and grid.tile_orientations.get(pos, -1) != solution[pos]
+
+
+## The unlit REQUIRED target nearest (Manhattan) to the tile a TILE hint would reveal next, or null.
+## Reads the candidate without consuming it (the TILE press re-derives it the same way).
+func get_nudge_target() -> Variant:
+	if grid == null or grid.level_data == null or grid.is_solved:
+		return null
+	var unlit: Array[Vector2i] = grid.get_unlit_required_targets()
+	if unlit.is_empty():
+		return null
+	var saved := _shown.duplicate()
+	var cand: Variant = get_hint_candidate()
+	_shown = saved
+	if cand == null:
+		return null
+	var best: Vector2i = unlit[0]
+	var best_d := 1 << 30
+	for t in unlit:
+		var d: int = absi(t.x - cand.x) + absi(t.y - cand.y)
+		if d < best_d or (d == best_d and (t.y < best.y or (t.y == best.y and t.x < best.x))):
+			best = t
+			best_d = d
+	return best
+
+
+func show_nudge(pos: Vector2i) -> void:
+	stage = Stage.NUDGED
+	_active = NONE
+	grid.show_hint_cell(pos, true)
+	AudioManager.play_tutorial_step()
+	_arm_auto_clear()
+	target_nudged.emit(pos)
+
+
+func show_ghost(pos: Vector2i) -> void:
+	stage = Stage.GHOST
+	grid.show_hint_ghost(pos, int(solution[pos]))
+	AudioManager.play_tutorial_step()
+	_arm_auto_clear()
+	ghost_shown.emit(pos)
+
+
+func _arm_auto_clear() -> void:
+	_token += 1
+	var my_token := _token
+	var tree := grid.get_tree()
+	if tree != null:
+		tree.create_timer(AUTO_CLEAR_SEC).timeout.connect(func() -> void:
+			if my_token == _token:
+				clear_hint())
+
+
 func show_hint(pos: Vector2i) -> void:
 	_active = pos
 	_shown[pos] = "pending"
+	stage = Stage.TILE
 	grid.show_hint_cell(pos)
 	AudioManager.play_tutorial_step() # existing UI cue; no new audio asset
 	_token += 1
@@ -180,6 +262,7 @@ func clear_hint() -> void:
 ## tile clears its ring; a tile hinted earlier that is now solved is resolved, and one
 ## the player later turns back to wrong becomes hintable again.
 func _on_move_made() -> void:
+	stage = Stage.NONE
 	var tapped: Vector2i = grid.last_tap_cell
 	for pos in _shown.keys():
 		var ok: bool = grid.tile_orientations.get(pos, -1) == solution.get(pos, -2)
@@ -187,7 +270,7 @@ func _on_move_made() -> void:
 			_shown[pos] = "resolved"
 		elif _shown[pos] == "resolved":
 			_shown.erase(pos)
-	if tapped == _active:
+	if tapped == _active or _active == NONE:
 		clear_hint()
 
 

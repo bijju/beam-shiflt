@@ -191,6 +191,37 @@ static func is_fusion_input_color(color: int) -> bool:
 	return color == BeamColor.RED or color == BeamColor.GREEN or color == BeamColor.BLUE
 
 
+## CHAIN FUSION rule (Tier 3) - used ONLY by Fusion nodes built with accepts_composite (make_chain_fusion);
+## the frozen combine_beam_colors() above stays the rule for every other node. Colours are combined by
+## CHANNELS (RED=R, YELLOW=R+G, WHITE=R+G+B, ...): the output is the union of the input channels,
+## e.g. YELLOW + BLUE -> WHITE, CYAN + RED -> WHITE, MAGENTA + GREEN -> WHITE, RED + GREEN -> YELLOW.
+## Needs at least two DISTINCT input colours; WHITE is never an input (it carries no choice).
+const _CHANNELS := {
+	BeamColor.RED: 1, BeamColor.GREEN: 2, BeamColor.BLUE: 4,
+	BeamColor.YELLOW: 3, BeamColor.MAGENTA: 5, BeamColor.CYAN: 6,
+}
+const _CHANNEL_COLOR := {
+	1: BeamColor.RED, 2: BeamColor.GREEN, 4: BeamColor.BLUE,
+	3: BeamColor.YELLOW, 5: BeamColor.MAGENTA, 6: BeamColor.CYAN, 7: BeamColor.WHITE,
+}
+
+
+static func is_chain_fusion_input_color(color: int) -> bool:
+	return _CHANNELS.has(color)
+
+
+static func combine_beam_channels(colors: Array) -> int:
+	var distinct := {}
+	var mask := 0
+	for c in colors:
+		if _CHANNELS.has(int(c)):
+			distinct[int(c)] = true
+			mask |= int(_CHANNELS[int(c)])
+	if distinct.size() < 2:
+		return -1
+	return int(_CHANNEL_COLOR.get(mask, -1))
+
+
 static func opposite_direction(dir: int) -> int:
 	match dir:
 		Direction.UP:

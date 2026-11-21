@@ -43,6 +43,11 @@ signal simulation_updated
 ## exactly the case a "nothing happens when I tap" report needs
 ## visibility into. See DECISIONS.md ("Guided tutorial click input fix").
 signal tile_tap_attempted
+## Fires after undo_last_move() restored a tile (post-simulation). game.gd persists the resume
+## state from it; it is NOT a move (the move counter never goes down - see undo_last_move()).
+signal move_undone
+## Fires when the player taps a target to inspect the beams near it (read-only, never a move).
+signal target_inspected(grid_position: Vector2i)
 
 const EMITTER_SCENE := preload("res://scenes/tiles/emitter.tscn")
 const MIRROR_SCENE := preload("res://scenes/tiles/mirror.tscn")
@@ -67,6 +72,8 @@ const ERA2_ACTIVATION_FX_SCENE := preload("res://scenes/gameplay/era2_activation
 ## spawn an unbounded number of effect nodes on a phone.
 const IMPACT_FX_MIN_CELL_SIZE := 8.0
 const IMPACT_FX_MAX_COUNT := 40
+## Undo history cap per level load (one entry per accepted move; oldest entries are dropped).
+const UNDO_HISTORY_LIMIT := 200
 
 ## Single centralized inset between the grid and whatever surrounds
 ## CenterArea (Top/Bottom HUD bars, side safe margins), applied on all
@@ -130,6 +137,9 @@ var _prism_positions: Dictionary = {} # Vector2i -> true (Era 2, VFX only)
 var _fusion_nodes: Dictionary = {} # Vector2i -> FusionTile (Fusion Phase 1)
 var _selector_nodes: Dictionary = {} # Vector2i -> SplitterSelectorTile (Selector Phase S1)
 var _filter_positions: Dictionary = {} # Vector2i -> true (audio only - see _play_beam_interaction_audio())
+## Tier 3 linked mirrors: pos -> rotation_link_id, and link id -> every member position.
+var _link_of: Dictionary = {}
+var _link_members: Dictionary = {}
 
 var cell_size: float = 64.0
 var grid_origin: Vector2 = Vector2.ZERO
@@ -166,7 +176,12 @@ var _highlight_position: Vector2i = Vector2i(-1, -1)
 ## HintManager via show_hint_cell()/clear_hint_cell(); never touches the tutorial highlight/dim.
 var _hint_node: TutorialHighlight
 var _hint_position: Vector2i = Vector2i(-1, -1)
+var _hint_ghost: HintGhost
 var _beam_line_pool: Array = [] # reused Line2D pairs, {glow, core}
+## Undo history for the current attempt: [{pos: Vector2i, from: int}], newest last. Cleared on
+## every load/restore so undo can never reach across a level load, Reset or Continue.
+var _undo_stack: Array = []
+var _glyph_layer: BeamGlyphLayer
 
 
 func _ready() -> void:
@@ -187,6 +202,10 @@ func _ready() -> void:
 	_beams_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_beams_root.name = "Beams"
 	add_child(_beams_root)
+
+	_glyph_layer = BeamGlyphLayer.new()
+	_glyph_layer.name = "BeamGlyphs"
+	add_child(_glyph_layer)
 
 	_impact_root = Control.new()
 	_impact_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -234,6 +253,9 @@ func load_level(data: LevelData) -> void:
 	_fusion_nodes.clear()
 	_selector_nodes.clear()
 	_filter_positions.clear()
+	_link_of.clear()
+	_link_members.clear()
+	_undo_stack.clear()
 	_last_result = {}
 
 	for child in _tiles_root.get_children():
@@ -269,6 +291,12 @@ func load_level(data: LevelData) -> void:
 				node.grid_position = tile.position
 				node.orientation = tile.mirror_orientation
 				node.rotatable = tile.rotatable
+				if tile.rotation_link_id != "":
+					if not _link_members.has(tile.rotation_link_id):
+						_link_members[tile.rotation_link_id] = []
+					_link_members[tile.rotation_link_id].append(tile.position)
+					_link_of[tile.position] = tile.rotation_link_id
+					node.link_label = String.chr(65 + (_link_members.keys().find(tile.rotation_link_id) % 26))
 				node.tile_clicked.connect(_on_orientable_tile_clicked)
 				_tiles_root.add_child(node)
 				tile_orientations[tile.position] = tile.mirror_orientation
@@ -289,6 +317,8 @@ func load_level(data: LevelData) -> void:
 				node.grid_position = tile.position
 				node.required_color = tile.color
 				node.required = tile.required
+				node.beams_needed = tile.required_beams
+				node.tile_inspected.connect(inspect_target)
 				_tiles_root.add_child(node)
 				_target_nodes[tile.position] = node
 
@@ -349,9 +379,11 @@ func load_level(data: LevelData) -> void:
 			GridTypes.TileType.FUSION:
 				var node: FusionTile = FUSION_SCENE.instantiate()
 				node.grid_position = tile.position
+				node.chain = tile.accepts_composite
 				node.orientation = tile.direction
 				node.rotatable = tile.rotatable
 				node.tile_clicked.connect(_on_orientable_tile_clicked)
+				node.tile_long_pressed.connect(_on_orientable_tile_long_pressed)
 				_tiles_root.add_child(node)
 				tile_orientations[tile.position] = tile.direction
 				_orientable_nodes[tile.position] = node
@@ -363,6 +395,7 @@ func load_level(data: LevelData) -> void:
 				node.orientation = tile.direction
 				node.rotatable = tile.rotatable
 				node.tile_clicked.connect(_on_orientable_tile_clicked)
+				node.tile_long_pressed.connect(_on_orientable_tile_long_pressed)
 				_tiles_root.add_child(node)
 				tile_orientations[tile.position] = tile.direction
 				_orientable_nodes[tile.position] = node
@@ -504,6 +537,7 @@ func _recalculate_layout() -> void:
 	# In-flight impact bursts were positioned for the old layout; they're
 	# ~0.3 s cosmetics, so dropping them is simpler than re-positioning.
 	_clear_impact_fx()
+	_glyph_layer.size = size
 	_redraw_beams()
 	_position_highlight()
 	_position_hint()
@@ -521,10 +555,24 @@ func _draw() -> void:
 		draw_line(Vector2(grid_origin.x, py), Vector2(grid_origin.x + cell_size * level_data.grid_width, py), COLOR_GRID_LINE, 1.0)
 
 
-## Shared click handler for both MirrorTile and SplitterTile - both are
-## simple two-state (SLASH/BACKSLASH) rotatable tiles from the player's
-## perspective, even though their simulation behavior differs completely.
+## Shared click handler for every orientable tile - mirror/splitter/one-way are two-state
+## (SLASH/BACKSLASH), Fusion/Selector are four-state (one clockwise step per tap, D99/D108).
 func _on_orientable_tile_clicked(grid_position: Vector2i) -> void:
+	_rotate_tile(grid_position, 1)
+
+
+## Long press on a four-state tile: one COUNTER-clockwise step, still exactly one move. Two-state
+## tiles never send this (clockwise == counter-clockwise for them). While a tutorial pins input to
+## one tile the long press degrades to the normal clockwise tap - a forced step teaches the tap.
+func _on_orientable_tile_long_pressed(grid_position: Vector2i) -> void:
+	_rotate_tile(grid_position, 1 if interaction_restricted_to != null else -1)
+
+
+func is_four_state_tile(pos: Vector2i) -> bool:
+	return _fusion_nodes.has(pos) or _selector_nodes.has(pos)
+
+
+func _rotate_tile(grid_position: Vector2i, step: int) -> void:
 	last_tap_cell = grid_position
 	var reason := ""
 	if is_solved:
@@ -543,11 +591,20 @@ func _on_orientable_tile_clicked(grid_position: Vector2i) -> void:
 		GridTypes.MirrorOrientation.BACKSLASH if current == GridTypes.MirrorOrientation.SLASH
 		else GridTypes.MirrorOrientation.SLASH
 	)
-	if _fusion_nodes.has(grid_position) or _selector_nodes.has(grid_position):
-		new_orientation = (int(current) + 1) % 4 # Fusion: 4-state, one clockwise step per tap (D99)
-	tile_orientations[grid_position] = new_orientation
-	if _orientable_nodes.has(grid_position):
-		_orientable_nodes[grid_position].orientation = new_orientation
+	if is_four_state_tile(grid_position):
+		new_orientation = posmod(int(current) + step, 4) # D99: 4-state, one quarter-turn per move
+	var changes: Array = [[grid_position, current]]
+	_set_orientation(grid_position, new_orientation)
+	# Tier 3 linked mirrors: every other member of the group flips too - still ONE move.
+	for member in get_linked_tiles(grid_position):
+		if member == grid_position:
+			continue
+		var m_from: int = tile_orientations.get(member, GridTypes.MirrorOrientation.SLASH)
+		changes.append([member, m_from])
+		_set_orientation(member, GridTypes.MirrorOrientation.BACKSLASH if m_from == GridTypes.MirrorOrientation.SLASH else GridTypes.MirrorOrientation.SLASH)
+	_undo_stack.append({"changes": changes})
+	if _undo_stack.size() > UNDO_HISTORY_LIMIT:
+		_undo_stack.pop_front()
 
 	# This is the one place a rotation is KNOWN accepted (is_solved/
 	# interaction_locked/interaction_restricted_to already passed above) -
@@ -558,6 +615,45 @@ func _on_orientable_tile_clicked(grid_position: Vector2i) -> void:
 
 	move_made.emit()
 	_simulate_and_draw(true)
+
+
+## The one place an orientation is written: the logical value and the drawn glyph always together
+## (CLAUDE.md rule 12c / D40).
+func _set_orientation(pos: Vector2i, value: int) -> void:
+	tile_orientations[pos] = value
+	if _orientable_nodes.has(pos):
+		_orientable_nodes[pos].orientation = value
+
+
+## Undo is available while the puzzle is unsolved, input is free (a tutorial's forced/locked steps
+## never allow it) and this attempt has history.
+func can_undo() -> bool:
+	return not _undo_stack.is_empty() and not is_solved and not interaction_locked and interaction_restricted_to == null
+
+
+## Restores the most recent move's tile. Never a move: move_made is NOT emitted, game.gd does not
+## refund the counter, and the board is re-simulated silently (no impact VFX/audio/haptics) exactly
+## like restore_orientations(). Unavailable once solved, so a solve can never be "taken back".
+func undo_last_move() -> bool:
+	if not can_undo():
+		return false
+	var entry: Dictionary = _undo_stack.pop_back()
+	for change in entry["changes"]:
+		_set_orientation(change[0], change[1])
+	_simulate_and_draw(false)
+	move_undone.emit()
+	return true
+
+
+func get_undo_depth() -> int:
+	return _undo_stack.size()
+
+
+## Every member of `pos`'s rotation-link group (Tier 3), or [pos] for an unlinked tile.
+func get_linked_tiles(pos: Vector2i) -> Array:
+	if _link_of.has(pos):
+		return _link_members[_link_of[pos]]
+	return [pos]
 
 
 ## Phase 2 (Direct Play + Continue Flow, see DECISIONS.md D85): applies a
@@ -578,8 +674,8 @@ func _on_orientable_tile_clicked(grid_position: Vector2i) -> void:
 func restore_orientations(saved: Dictionary) -> void:
 	for pos in saved:
 		if _orientable_nodes.has(pos):
-			tile_orientations[pos] = saved[pos]
-			_orientable_nodes[pos].orientation = saved[pos]
+			_set_orientation(pos, saved[pos])
+	_undo_stack.clear()
 	_simulate_and_draw(false)
 
 
@@ -684,8 +780,10 @@ func _simulate_and_draw(play_impacts: bool = false) -> void:
 	_last_result = LaserSystem.simulate_until_stable(level_data, tile_orientations)
 
 	var activated_targets: Array = _last_result["activated_targets"]
+	var beam_counts: Dictionary = _last_result.get("target_beam_counts", {})
 	for pos in _target_nodes:
 		_target_nodes[pos].activated = activated_targets.has(pos)
+		_target_nodes[pos].beams_arrived = int(beam_counts.get(pos, 0))
 
 	var activated_switch_positions: Array = _last_result["activated_switch_positions"]
 	for pos in _switch_nodes:
@@ -734,6 +832,7 @@ func _simulate_and_draw(play_impacts: bool = false) -> void:
 		_spawn_era2_activation_fx(activated_receiver_positions)
 		_play_state_transition_audio(previous_targets, previous_switches, previous_hazards, previous_gates, previous_receivers, previous_remote_emitters, previous_fusions)
 		_play_beam_interaction_audio()
+		_play_haptics(previous_targets, previous_hazards)
 	simulation_updated.emit()
 
 	if _last_result["solved"] and not is_solved:
@@ -741,6 +840,7 @@ func _simulate_and_draw(play_impacts: bool = false) -> void:
 		level_solved.emit()
 		if play_impacts:
 			AudioManager.play_puzzle_solved()
+			Haptics.puzzle_solved()
 
 
 ## Audio-only (see AUDIO_SYSTEM.md "Transition-state detection"): plays a
@@ -779,6 +879,19 @@ func _play_state_transition_audio(previous_targets: Dictionary, previous_switche
 	for pos in _remote_emitter_nodes:
 		if _remote_emitter_nodes[pos].active and not previous_remote_emitters.get(pos, false):
 			AudioManager.play_laser_activate()
+
+
+## Haptics share the audio gate exactly (only reached from the play_impacts branch, i.e. an accepted
+## player tap): never on load, restore, Reset, undo or generation. One pulse per pass at most.
+func _play_haptics(previous_targets: Dictionary, previous_hazards: Dictionary) -> void:
+	for pos in _hazard_nodes:
+		if _hazard_nodes[pos].triggered and not previous_hazards.get(pos, false):
+			Haptics.hazard_hit()
+			return
+	for pos in _target_nodes:
+		if _target_nodes[pos].activated and not previous_targets.get(pos, false):
+			Haptics.target_activated()
+			return
 
 
 ## Audio-only companion to _spawn_mirror_impacts()/_spawn_era2_activation_fx()
@@ -854,6 +967,8 @@ func _redraw_beams() -> void:
 		pair["core"].queue_free()
 	_beam_line_pool.clear()
 
+	if _glyph_layer != null:
+		_glyph_layer.update_beams(_last_result, grid_origin, cell_size)
 	if _last_result.is_empty():
 		return
 
@@ -991,16 +1106,51 @@ func _clear_impact_fx() -> void:
 
 
 ## Global Hint System (D97): pulsing ring on ONE cell, no board dim, input-transparent.
-func show_hint_cell(pos: Vector2i) -> void:
+## `nudge` (Hint Phase 2): the warm-coloured target ring of the free first hint step.
+func show_hint_cell(pos: Vector2i, nudge: bool = false) -> void:
 	_hint_position = pos
+	_hint_node.color = TutorialHighlight.NUDGE_COLOR if nudge else TutorialHighlight.HIGHLIGHT_COLOR
 	_hint_node.visible = true
+	_clear_hint_ghost()
 	_position_hint()
+
+
+## Hint Phase 2 third step: the solved orientation drawn over the hinted tile (keeps its ring).
+func show_hint_ghost(pos: Vector2i, solved_orientation: int) -> void:
+	_clear_hint_ghost()
+	if not _orientable_nodes.has(pos):
+		return
+	_hint_ghost = HintGhost.new()
+	_hint_ghost.setup(solved_orientation, is_four_state_tile(pos), cell_size)
+	_hint_ghost.position = grid_origin + Vector2(pos.x, pos.y) * cell_size
+	_hint_ghost.set_meta("grid_position", pos)
+	add_child(_hint_ghost)
+
+
+func has_hint_ghost() -> bool:
+	return _hint_ghost != null and is_instance_valid(_hint_ghost)
+
+
+func _clear_hint_ghost() -> void:
+	if has_hint_ghost():
+		_hint_ghost.queue_free()
+	_hint_ghost = null
 
 
 func clear_hint_cell() -> void:
 	_hint_position = Vector2i(-1, -1)
 	if _hint_node != null:
 		_hint_node.visible = false
+	_clear_hint_ghost()
+
+
+## Hint Phase 2 nudge: required targets the current simulation has NOT lit. Read-only.
+func get_unlit_required_targets() -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for pos in _target_nodes:
+		if _target_nodes[pos].required and not _target_nodes[pos].activated:
+			out.append(pos)
+	return out
 
 
 func get_hint_cell() -> Vector2i:
@@ -1012,8 +1162,57 @@ func _position_hint() -> void:
 		return
 	_hint_node.cell_size = cell_size
 	_hint_node.position = grid_origin + Vector2(_hint_position.x, _hint_position.y) * cell_size - Vector2(TutorialHighlight.FOCUS_PADDING, TutorialHighlight.FOCUS_PADDING)
+	if has_hint_ghost():
+		var gp: Vector2i = _hint_ghost.get_meta("grid_position")
+		_hint_ghost.cell_size = cell_size
+		_hint_ghost.position = grid_origin + Vector2(gp.x, gp.y) * cell_size
 
 
 ## Read-only view of the last simulation (HintManager ranks candidates by the beams).
 func get_last_simulation() -> Dictionary:
 	return _last_result
+
+
+# --- Beam inspection ----------------------------------------------------------------------------
+# Tapping a target flashes the beam that reaches it (lit) or the beam that passes closest to it
+# (unlit), plus a dashed gap line. Read-only: reads the ALREADY-computed _last_result, never runs a
+# simulation, never counts a move, never touches orientations or saves.
+
+func inspect_target(pos: Vector2i) -> void:
+	if not _target_nodes.has(pos) or _last_result.is_empty() or cell_size < IMPACT_FX_MIN_CELL_SIZE:
+		return
+	var found := find_closest_beam(pos, _target_nodes[pos].required_color)
+	if found.is_empty():
+		return
+	for child in _impact_root.get_children():
+		if child is BeamInspectFX:
+			_impact_root.remove_child(child)
+			child.free()
+	var beams: Array = _last_result["beams"]
+	var fx := BeamInspectFX.new()
+	fx.setup(beams[int(found["beam_index"])], found, grid_origin, cell_size, pos)
+	_impact_root.add_child(fx)
+	target_inspected.emit(pos)
+
+
+## {beam_index, distance (cells), point (closest grid-space point on that beam), accepted} for the
+## beam passing nearest to `pos`; ties prefer a beam whose colour the target accepts. {} if no beams.
+func find_closest_beam(pos: Vector2i, required_color: int) -> Dictionary:
+	var best := {}
+	var target := Vector2(pos)
+	var beams: Array = _last_result.get("beams", [])
+	for i in range(beams.size()):
+		var beam: Dictionary = beams[i]
+		var accepted := GridTypes.target_accepts_color(required_color, beam["color"])
+		for segment in beam["segments"]:
+			for j in range(segment.size()):
+				var a := Vector2(segment[j])
+				var b := Vector2(segment[mini(j + 1, segment.size() - 1)])
+				var p := Geometry2D.get_closest_point_to_segment(target, a, b)
+				var d := p.distance_to(target)
+				var better := best.is_empty() or d < float(best["distance"]) - 0.001
+				var tie_prefers := (not best.is_empty() and absf(d - float(best["distance"])) <= 0.001
+					and accepted and not bool(best["accepted"]))
+				if better or tie_prefers:
+					best = {"beam_index": i, "distance": d, "point": p, "accepted": accepted}
+	return best

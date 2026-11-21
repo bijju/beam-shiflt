@@ -58,6 +58,21 @@ static func analyze(level_data: LevelData, max_states: int = DEFAULT_MAX_STATES)
 		if rotatable[i].mirror_orientation == GridTypes.MirrorOrientation.BACKSLASH:
 			initial_bits |= (1 << i)
 
+	# One player move = one entry here: a lone tile flips its own bit; a Tier 3 rotation-link group
+	# flips every member's bit at once (one tap turns the whole group). `rep` is the tile reported in
+	# solution paths. Unlinked levels get exactly one move per tile, i.e. the original search.
+	var moves: Array = [] # [{mask: int, rep: int}]
+	var group_index := {}
+	for i in range(n):
+		var link: String = rotatable[i].rotation_link_id
+		if link == "":
+			moves.append({"mask": 1 << i, "rep": i})
+		elif group_index.has(link):
+			moves[group_index[link]]["mask"] |= (1 << i)
+		else:
+			group_index[link] = moves.size()
+			moves.append({"mask": 1 << i, "rep": i})
+
 	var visited := {initial_bits: true}
 	var parent := {} # bits -> {"from": int, "flip": int}
 	var frontier: Array[int] = [initial_bits]
@@ -89,11 +104,11 @@ static func analyze(level_data: LevelData, max_states: int = DEFAULT_MAX_STATES)
 					trivial = true
 				continue # a solved state is terminal - don't expand it further
 
-			for i in range(n):
-				var neighbor: int = bits ^ (1 << i)
+			for mv in moves:
+				var neighbor: int = bits ^ int(mv["mask"])
 				if not visited.has(neighbor):
 					visited[neighbor] = true
-					parent[neighbor] = {"from": bits, "flip": i}
+					parent[neighbor] = {"from": bits, "flip": int(mv["rep"])}
 					next_frontier.append(neighbor)
 
 		if limit_hit:
@@ -163,6 +178,8 @@ static func _find_possible_decoys(level_data: LevelData, base_orientations: Dict
 
 	for solved_bits in solutions:
 		for i in range(n):
+			if rotatable[i].rotation_link_id != "":
+				continue # a linked mirror can never be flipped on its own, so "decoy" does not apply
 			var toggled: int = solved_bits ^ (1 << i)
 			var orientations := base_orientations.duplicate()
 			for j in range(n):

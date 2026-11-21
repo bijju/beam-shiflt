@@ -11,6 +11,10 @@ extends TileVisual
 ## GridManager's shared restore path works unchanged.
 
 signal tile_clicked(grid_position: Vector2i)
+## Long press = one counter-clockwise step (see TapGesture).
+signal tile_long_pressed(grid_position: Vector2i)
+
+var _gesture: TapGesture
 
 const TEXTURE_INACTIVE := preload("res://assets/gameplay/splitter_selector/bs_splitter_selector.png")
 const TEXTURE_ACTIVE := preload("res://assets/gameplay/splitter_selector/bs_splitter_selector_active.png")
@@ -56,6 +60,7 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if active and routed_color >= 0:
 		_draw_output_arrow()
+		ColorGlyph.draw(self, routed_color, Vector2(s, s) * 0.5, s * 0.28)
 	if not rotatable:
 		var lock_size := s * 0.26
 		draw_texture_rect(LOCK_ICON_TEXTURE, Rect2(Vector2(s, s) - Vector2(lock_size, lock_size) * 1.05, Vector2(lock_size, lock_size)), false)
@@ -73,11 +78,13 @@ func _draw_output_arrow() -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
-		return
-	if not rotatable:
-		accept_event()
-		AudioManager.play_mirror_locked()
+	if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
 		return
 	accept_event()
-	tile_clicked.emit(grid_position)
+	if not rotatable:
+		if event.pressed:
+			AudioManager.play_mirror_locked()
+		return
+	if _gesture == null:
+		_gesture = TapGesture.new(self, func() -> void: tile_clicked.emit(grid_position), func() -> void: tile_long_pressed.emit(grid_position))
+	_gesture.handle(event)

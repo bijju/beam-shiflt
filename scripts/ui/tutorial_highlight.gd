@@ -22,6 +22,14 @@ const BORDER_WIDTH := 6.0
 ## How much larger than the tile's own cell_size this ring (and the
 ## matching TutorialDimOverlay cutout) extends on every side.
 const FOCUS_PADDING := 10.0
+## Hint Phase 2: the free "nudge" ring (a TARGET, not a tile to rotate) uses a distinct warm colour so
+## it can never be mistaken for the tile ring.
+const NUDGE_COLOR := Color(1.0, 0.78, 0.25)
+
+var color: Color = HIGHLIGHT_COLOR:
+	set(value):
+		color = value
+		queue_redraw()
 
 var cell_size: float = 64.0:
 	set(value):
@@ -45,4 +53,4 @@ func _draw() -> void:
 	var alpha: float = lerpf(MIN_ALPHA, MAX_ALPHA, (sin(t * PULSE_SPEED) + 1.0) * 0.5)
 	var half_border := BORDER_WIDTH * 0.5
 	var rect := Rect2(Vector2(half_border, half_border), size - Vector2(BORDER_WIDTH, BORDER_WIDTH))
-	draw_rect(rect, Color(HIGHLIGHT_COLOR.r, HIGHLIGHT_COLOR.g, HIGHLIGHT_COLOR.b, alpha), false, BORDER_WIDTH)
+	draw_rect(rect, Color(color.r, color.g, color.b, alpha), false, BORDER_WIDTH)

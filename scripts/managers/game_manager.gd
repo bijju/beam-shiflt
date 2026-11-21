@@ -9,10 +9,16 @@ const TUTORIAL_SELECT_SCENE := "res://scenes/ui/tutorial_select.tscn"
 const SETTINGS_SCENE := "res://scenes/ui/settings_menu.tscn"
 const ACCOUNT_SCENE := "res://scenes/ui/account_screen.tscn"
 const ABOUT_SCENE := "res://scenes/ui/about_screen.tscn"
+const ACHIEVEMENTS_SCENE := "res://scenes/ui/achievements_screen.tscn"
 const GAME_SCENE := "res://scenes/gameplay/game.tscn"
 const LEVEL_EDITOR_SCENE := "res://tools/level_editor/level_editor.tscn"
 
 var current_level_id: int = 1
+
+
+func _ready() -> void:
+	# Colour Assist is a static drawing flag; SaveManager (loaded first) owns the persisted value.
+	ColorGlyph.enabled = SaveManager.color_assist_enabled
 
 ## Phase 2 (Direct Play + Continue Flow, see DECISIONS.md D85): true only
 ## when the current gameplay session was entered through the QA/dev
@@ -49,6 +55,7 @@ func start_tutorial(tutorial_id: int) -> void:
 	is_fusion_test_mode = false
 	is_selector_test_mode = false
 	is_v5_test_mode = false
+	is_daily_mode = false
 	current_tutorial_id = tutorial_id
 	is_tutorial_mode = true
 	get_tree().change_scene_to_file(GAME_SCENE)
@@ -71,6 +78,7 @@ var _editor_return_pending: bool = false
 
 
 func start_editor_playtest(level_data: LevelData) -> void:
+	is_daily_mode = false
 	editor_level_data = level_data
 	is_editor_playtest = true
 	get_tree().change_scene_to_file(GAME_SCENE)
@@ -105,6 +113,7 @@ func go_to_main_menu() -> void:
 	is_fusion_test_mode = false
 	is_selector_test_mode = false
 	is_v5_test_mode = false
+	is_daily_mode = false
 	is_tutorial_mode = false
 	get_tree().change_scene_to_file(MAIN_MENU_SCENE)
 
@@ -114,6 +123,7 @@ func go_to_level_select() -> void:
 	is_fusion_test_mode = false
 	is_selector_test_mode = false
 	is_v5_test_mode = false
+	is_daily_mode = false
 	is_tutorial_mode = false
 	get_tree().change_scene_to_file(LEVEL_SELECT_SCENE)
 
@@ -137,6 +147,7 @@ func start_level(level_id: int, from_level_select: bool = false) -> void:
 	is_fusion_test_mode = false
 	is_selector_test_mode = false
 	is_v5_test_mode = false
+	is_daily_mode = false
 	current_level_id = level_id
 	is_tutorial_mode = false
 	is_procedural_mode = false
@@ -158,6 +169,7 @@ func start_procedural_level(level_number: int) -> void:
 	is_fusion_test_mode = false
 	is_selector_test_mode = false
 	is_v5_test_mode = false
+	is_daily_mode = false
 	current_procedural_level = level_number
 	is_tutorial_mode = false
 	is_procedural_mode = true
@@ -212,6 +224,30 @@ func continue_game() -> void:
 	start_procedural_level(clampi(target, 1, ProceduralLevelGenerator.MAX_LEVEL))
 
 
+## Daily puzzle (Tier 2, DailyPuzzle): today's board for every player. NOT a procedural-mode session
+## (is_procedural_mode stays false) so nothing in the main run - progression, resume pointer, best
+## stars, interstitial cadence, QA +50 - can ever be touched by it; game.gd has its own daily branch.
+var is_daily_mode: bool = false
+var current_daily_key: String = ""
+
+
+func start_daily(key: String = "") -> void:
+	is_v3_prototype_mode = false
+	is_fusion_test_mode = false
+	is_selector_test_mode = false
+	is_v5_test_mode = false
+	is_tutorial_mode = false
+	is_procedural_mode = false
+	entered_via_level_select = false
+	is_daily_mode = true
+	current_daily_key = key if key != "" else DailyPuzzle.today_key()
+	get_tree().change_scene_to_file(GAME_SCENE)
+
+
+func go_to_achievements() -> void:
+	get_tree().change_scene_to_file(ACHIEVEMENTS_SCENE)
+
+
 func quit_game() -> void:
 	get_tree().quit()
 
@@ -233,6 +269,7 @@ func start_v3_prototype(index: int) -> void:
 	is_fusion_test_mode = false
 	is_selector_test_mode = false
 	is_v5_test_mode = false
+	is_daily_mode = false
 	entered_via_level_select = false
 	get_tree().change_scene_to_file(GAME_SCENE)
 
@@ -252,6 +289,7 @@ func start_fusion_test(index: int) -> void:
 	is_fusion_test_mode = true
 	is_selector_test_mode = false
 	is_v5_test_mode = false
+	is_daily_mode = false
 	entered_via_level_select = false
 	get_tree().change_scene_to_file(GAME_SCENE)
 
@@ -270,6 +308,7 @@ func start_selector_test(index: int) -> void:
 	is_fusion_test_mode = false
 	is_selector_test_mode = true
 	is_v5_test_mode = false
+	is_daily_mode = false
 	entered_via_level_select = false
 	get_tree().change_scene_to_file(GAME_SCENE)
 
@@ -289,5 +328,6 @@ func start_v5_test(index: int) -> void:
 	is_fusion_test_mode = false
 	is_selector_test_mode = false
 	is_v5_test_mode = true
+	is_daily_mode = false
 	entered_via_level_select = false
 	get_tree().change_scene_to_file(GAME_SCENE)

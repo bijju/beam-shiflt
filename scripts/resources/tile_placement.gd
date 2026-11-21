@@ -199,3 +199,40 @@ static func make_fusion(pos: Vector2i, output_dir: GridTypes.Direction, is_rotat
 	t.direction = output_dir
 	t.rotatable = is_rotatable
 	return t
+
+
+# --- Tier 3 mechanics. Each is OPT-IN through a field whose default reproduces the old behaviour
+# exactly, so every existing level (handcrafted, tutorial, and every generated V1-V5 board) simulates
+# byte-for-byte as before. Only levels built with the factories below use them.
+
+## MIRROR: tiles sharing a non-empty rotation_link_id rotate TOGETHER - one tap flips every member
+## of the group, and it counts as one move (GridManager._rotate_tile; LevelSolver flips the group as
+## one unit). The beam rule of each mirror is unchanged. All members must be rotatable MIRRORs.
+@export var rotation_link_id: String = ""
+
+## TARGET: how many beams must arrive from DIFFERENT sides (each of an accepted colour) in the same
+## stable state for the target to activate. 1 = the classic target.
+@export var required_beams: int = 1
+
+## FUSION: a "chain" node also accepts the composite colours YELLOW/MAGENTA/CYAN as inputs, combining
+## by colour channels (YELLOW + BLUE -> WHITE, ...; GridTypes.combine_beam_channels). false = the
+## frozen Phase 1 node that only takes RED/GREEN/BLUE.
+@export var accepts_composite: bool = false
+
+
+static func make_linked_mirror(pos: Vector2i, orientation: GridTypes.MirrorOrientation, link: String) -> TilePlacement:
+	var t := make_mirror(pos, orientation, true)
+	t.rotation_link_id = link
+	return t
+
+
+static func make_multi_target(pos: Vector2i, beams: int, required_color: GridTypes.BeamColor = GridTypes.BeamColor.WHITE) -> TilePlacement:
+	var t := make_target(pos, required_color, true)
+	t.required_beams = maxi(beams, 1)
+	return t
+
+
+static func make_chain_fusion(pos: Vector2i, output_dir: GridTypes.Direction, is_rotatable: bool = true) -> TilePlacement:
+	var t := make_fusion(pos, output_dir, is_rotatable)
+	t.accepts_composite = true
+	return t

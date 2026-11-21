@@ -2228,3 +2228,10 @@ Firebase security rule change; no Android file touched (`git diff --stat` confir
 diff on anything Android-specific). See `DECISIONS.md` D117 and `STORE_RELEASE.md` section
 19 for the full writeup, and `references/ci-cd.md` for the exact approval-gated sequencing
 of the first real signed build.
+
+## Gameplay enhancement pass (D118)
+
+- `GridManager`: undo stack (`undo_last_move`/`can_undo`, `move_undone`), long-press CCW (`_on_orientable_tile_long_pressed`, one `_rotate_tile(pos, step)` path), linked-mirror groups (`get_linked_tiles`), target inspection (`inspect_target`/`find_closest_beam` -> `BeamInspectFX`), hint nudge colour + `HintGhost`, `BeamGlyphLayer` (Colour Assist on beams), `_play_haptics` (same `play_impacts` gate as audio).
+- Static helpers, no autoloads: `TapGesture`, `Haptics`, `ColorGlyph`, `DailyPuzzle`, `Achievements`/`AchievementConfig` (`scripts/achievements/`).
+- `LaserSystem`: multi-beam targets (`required_beams > 1` -> distinct entry sides, result key `target_beam_counts`) and chain Fusion (`accepts_composite` -> `GridTypes.combine_beam_channels`). Both opt-in; defaults take the original code paths.
+- Sessions: `GameManager.is_daily_mode` (not procedural mode) with game.gd's own daily branch; RECORDS = `scenes/ui/achievements_screen.tscn`.

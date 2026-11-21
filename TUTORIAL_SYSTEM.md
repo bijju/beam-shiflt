@@ -443,3 +443,11 @@ T29 ("Select Path") unlocks at procedural Level 1900 (`LevelManager.SELECTOR_TUT
 Status (2026-09-25): T29-T34 are COMPLETE and unchanged by S3/S3.1; T29 unlocks at procedural Level 1900, T30-T34 sequential, tutorials are ad-free, QA builds unlock all, hint entries are hand-authored.
 
 External-test status (2026-09-26): with `BuildConfig.BUILD_MODE = MODE_EXTERNAL_TEST`, QA unlock-all is off. T29 still unlocks from real procedural progression at Level 1900 or normal tutorial sequential progress; T30-T34 remain sequential. No QA tutorial labels or tutorial debug overlay are visible because `BuildConfig.QA_TOOLS` is false.
+
+## 16. Lab tutorial pack T35-T40 (Tier 3 gameplay pass, DECISIONS.md D118)
+
+Three opt-in mechanics, two tutorials each: T35 "Linked Pair" / T36 "Shared Turn" (linked mirrors - one tap turns every mirror with the same letter, one move), T37 "Twin Beams" / T38 "Converge" (multi-beam target - pips show how many beams must arrive from DIFFERENT sides), T39 "Chain Fusion" / T40 "Chain Mix" (chain node - double ring, also mixes YELLOW/MAGENTA/CYAN by colour channels).
+
+- Unlock: `LevelManager.is_lab_tutorial_selectable()` - T35 at procedural Level `LAB_TUTORIAL_UNLOCK_PROCEDURAL_LEVEL` (200) or after T34, then sequential; the QA flag opens all. Not an era (`get_era_for_tutorial()` says Era 4 - ignore it, like the Fusion pack).
+- Every board is exhaustively enumerated in `tools/tests/cases/test_gameplay_tier3.gd` (2-state units x2, 4-state units x4, a link group = one unit): exactly ONE solved board, expected minimal taps (1, 2, 1, 2, 1, 3), not pre-solved, and the hand-authored `hint_solutions.json` entry matches it. `LevelSolver` also proves T35/T36 (it now flips a link group as one move).
+- Tutorials keep Phase 1 hints (one press = one tile) and hide Undo.
