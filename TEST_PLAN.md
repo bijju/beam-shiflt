@@ -7047,3 +7047,12 @@ MANUAL TEST REQUIRED (real phone):
 - [ ] Hint ladder with real rewarded ads: the nudge never shows an ad, the tile does, the ghost does not.
 - [ ] RECORDS scrolls on a small phone; Android back returns to the Main Menu.
 - [ ] T35-T40 readable: link letter badge, target pips, chain double ring.
+
+## Premium Undo / gems (D119) - AUTOMATED; device checks MANUAL TEST REQUIRED
+
+AUTOMATED: `tools/tests/cases/test_gems.gd` (wallet + persistence + old-save default, reward amounts, procedural pays once and survives NEW GAME, Undo charges 1 gem and never refunds the move, refused at 0 gems and re-enabled live, free in V5 TEST, campaign first clear pays / replay and Level Select do not, daily first clear pays).
+
+MANUAL TEST REQUIRED (real phone):
+- [ ] Gem badge on the Undo button is readable and does not cover the icon.
+- [ ] At 0 gems the press shakes the badge (reads as "not enough gems"), nothing undoes.
+- [ ] "+N GEMS" line on Level Complete; RECORDS shows the balance.

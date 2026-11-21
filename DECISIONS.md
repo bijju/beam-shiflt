@@ -7438,3 +7438,16 @@ Owner asked to implement the three suggested tiers. Defaults chosen and stated u
 - **Frozen-generator proof**: V1-V5 fingerprint (26 boards: tiles + solution + intended moves) IDENTICAL between `HEAD` and the working tree.
 
 **Verification**: AUTOMATED - 3 new test files (`test_gameplay_tier1/2/3.gd`), two existing hint tests updated for the nudge step; RENDERED - HUD/Undo, Colour Assist glyphs, inspection flash, Settings worst case, Main Menu DAILY/RECORDS row, RECORDS, nudge/ghost, daily completion notes, T36/T37/T40. Pre-existing failure, not caused here: `test_ui_account.gd::test_offline_sign_in_create_and_reset` fails identically on unmodified `HEAD` (local Firebase config). Tests ran on Godot 4.7.2 (4.7.1 is not installed on this machine). **MANUAL TEST REQUIRED**: long-press feel, haptic strength, glyph legibility on a phone, daily date rollover.
+
+## D119 - Undo is premium: gems (branch dev_ravi, uncommitted, no build)
+
+Owner asked for Undo to require gems. No currency existed, so a minimal earn-only gem wallet was added. Owner choices: gems are earned from level completion and the daily puzzle/streaks; NO real-money gem packs in this pass; Undo costs 1 gem per press; new players start with 10.
+
+- **One numbers table: `GemEconomy`** (`scripts/managers/gem_economy.gd`): `STARTING_GEMS` 10, `UNDO_COST` 1, first clear 1 (+1 for 3 stars), daily first clear 3, every 7th streak day +10. Never put a gem number anywhere else.
+- **Wallet in `SaveManager`**: `gems` (missing key -> starting balance, so existing players get 10; clamped >= 0), `add_gems()`, `spend_gems()` (refuses and changes nothing when short), signal `gems_changed`. Travels with the cloud profile like progress (not device-local). NEW GAME keeps the wallet.
+- **No farming**: procedural first-clear pays once per level number ever (`gems_rewarded_procedural_level` high-water mark, NOT reset by NEW GAME); campaign pays on the first completion only and never for Level Select (QA) sessions; daily pays on the first completion of a date only. Tutorials, editor playtest and V3/FUSION/SELECTOR/V5 TEST never pay.
+- **Undo** (`game.gd _on_undo_pressed`): charges before undoing and refunds if the undo did not happen; nothing to undo = nothing charged. Unaffordable Undo stays pressable (dimmed, red badge) and the press shakes the badge instead of undoing; history is kept so it works as soon as a gem arrives. Free (badge hidden) only in sessions that never write the save (editor playtest, `_is_v3_session()`). `GridManager.undo_last_move()` is unchanged - pricing is a game.gd concern, so the grid stays a pure state machine. Undo still never refunds the move counter (D118).
+- **UI**: `GemBadge` (procedurally drawn pill + diamond + balance, no art - never generate art) on the Undo button; "+N GEM(S)" note on Level Complete; "Gems" row on RECORDS.
+- **Not built**: buying gems (would be new consumable products in `StoreConfig` + console work + Families-policy review), gems for achievements/ads, other gem sinks.
+
+Verification: AUTOMATED `tools/tests/cases/test_gems.gd`. MANUAL TEST REQUIRED: badge legibility on a phone, the shake reads as "not enough gems".

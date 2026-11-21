@@ -27,6 +27,7 @@ func _ready() -> void:
 func _build_stats_panel() -> PanelContainer:
 	var today := DailyPuzzle.day_number(DailyPuzzle.today_key())
 	var rows: Array[Control] = [
+		_stat_row("Gems", str(SaveManager.gems)),
 		_stat_row("Daily streak", str(SaveManager.current_daily_streak(today))),
 		_stat_row("Best daily streak", str(SaveManager.daily_best_streak)),
 		_stat_row("Dailies solved", str(SaveManager.daily_results.size())),

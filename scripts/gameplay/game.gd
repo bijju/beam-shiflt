@@ -19,6 +19,7 @@ extends Control
 @onready var _pause_button: Button = %PauseButton
 ## Undo (Tier 1 gameplay pass): restores the last move's tile. Never refunds a move (stars stay honest).
 @onready var _undo_button: Button = %UndoButton
+@onready var _gem_badge: GemBadge = %GemBadge
 ## Phase 3 (Procedural Generator V1) - QA-only, see LevelManager.
 ## SHOW_PROCEDURAL_QA_NEXT_BUTTON's own doc comment for exactly what this
 ## does and does not touch.
@@ -119,6 +120,7 @@ func _ready() -> void:
 	_reset_button.pressed.connect(_on_reset_pressed)
 	_pause_button.pressed.connect(_on_pause_pressed)
 	_undo_button.pressed.connect(_on_undo_pressed)
+	SaveManager.gems_changed.connect(_on_gems_changed)
 	_qa_next_button.pressed.connect(_on_qa_next_pressed)
 	_hint = HintManager.new()
 	_hint.bind(_grid)
@@ -519,6 +521,7 @@ func _on_level_solved() -> void:
 	var perfect_identity := ""
 	var proven_optimal := -1
 	var notes: PackedStringArray = []
+	var gems_earned := 0
 	# Era 2: must be read BEFORE record_campaign_level_result() below
 	# marks this level completed, or "first time completing Level 100"
 	# could never be detected (a replay would look identical to the
@@ -554,6 +557,7 @@ func _on_level_solved() -> void:
 		stars = StarScoring.stars_for(GameManager.editor_level_data.optimal_moves, moves_snapshot, false)
 	elif GameManager.is_daily_mode:
 		var key: String = GameManager.current_daily_key
+		var daily_first_clear := not SaveManager.is_daily_completed(key)
 		var daily_optimal := StarScoring.authoritative_optimal(_daily_result["level_data"], _daily_result)
 		stars = StarScoring.stars_for(daily_optimal, moves_snapshot, _hint_used_this_attempt)
 		SaveManager.record_daily_result(key, DailyPuzzle.day_number(key), moves_snapshot, stars)
@@ -562,6 +566,9 @@ func _on_level_solved() -> void:
 		var streak := SaveManager.current_daily_streak(DailyPuzzle.day_number(DailyPuzzle.today_key()))
 		if streak > 0:
 			notes.append("DAILY STREAK: %d" % streak)
+		if daily_first_clear:
+			gems_earned = GemEconomy.daily_reward(SaveManager.daily_streak)
+			SaveManager.add_gems(gems_earned)
 	elif GameManager.is_procedural_mode:
 		# Star scoring is centralized in StarScoring (D102). A V3/Fusion QA session shows NO stars and records
 		# nothing; a legitimate procedural completion scores against the authoritative optimal of the exact
@@ -576,21 +583,29 @@ func _on_level_solved() -> void:
 			stars = StarScoring.stars_for(optimal, moves_snapshot, _hint_used_this_attempt)
 			SaveManager.record_procedural_stars(procedural_level_number, _procedural_generator_version, stars)
 			SaveManager.record_procedural_level_result(procedural_level_number)
+			gems_earned = SaveManager.reward_procedural_first_clear(procedural_level_number, GemEconomy.level_reward(stars))
 			AdManager.register_completion(procedural_level_number)
 			has_next = procedural_level_number < LevelManager.get_procedural_level_count()
 			perfect_identity = "p%d|%d" % [procedural_level_number, _procedural_generator_version]
 			proven_optimal = StarScoring.verified_optimal(gen_result["level_data"], gen_result)
 	else:
 		stars = LevelManager.calculate_campaign_stars(current_level_id, moves_snapshot, _hint_used_this_attempt)
+		var campaign_first_clear := not SaveManager.is_campaign_level_completed(current_level_id)
 		SaveManager.record_campaign_level_result(current_level_id, moves_snapshot, stars, LevelManager.get_campaign_level_count())
 		has_next = current_level_id < LevelManager.get_campaign_level_count()
 		best_moves = SaveManager.get_campaign_best_moves(current_level_id)
 		perfect_identity = "c%d" % current_level_id
 		proven_optimal = StarScoring.verified_optimal(_loaded_level)
+		# QA Level Select replays are not progression and pay nothing.
+		if campaign_first_clear and not GameManager.entered_via_level_select:
+			gems_earned = GemEconomy.level_reward(stars)
+			SaveManager.add_gems(gems_earned)
 
 	if perfect_identity != "" and StarScoring.is_perfect(proven_optimal, moves_snapshot, _hint_used_this_attempt):
 		SaveManager.record_perfect(perfect_identity)
 		notes.insert(0, "PERFECT!")
+	if gems_earned > 0:
+		notes.append("+%d GEM%s" % [gems_earned, "" if gems_earned == 1 else "S"])
 	if not GameManager.is_editor_playtest and not _is_v3_session():
 		for entry in Achievements.evaluate():
 			notes.append("ACHIEVEMENT: %s" % entry["title"])
@@ -606,18 +621,45 @@ func _on_level_solved() -> void:
 
 
 ## Tutorials never show Undo (their steps are scripted); everywhere else it follows can_undo().
+## Undo is premium (D119): it costs GemEconomy.UNDO_COST gems, except in sessions that never touch the
+## save (editor playtest, V3/FUSION/SELECTOR/V5 TEST), where it stays free and the badge is hidden.
+## An unaffordable Undo stays pressable so the press can explain itself (badge shake).
 func _refresh_undo_button() -> void:
 	_undo_button.visible = not GameManager.is_tutorial_mode
 	var usable: bool = _grid.can_undo() and not _complete_popup.visible
 	_undo_button.disabled = not usable
+	var affordable: bool = _undo_is_free() or SaveManager.gems >= GemEconomy.UNDO_COST
 	_undo_button.modulate.a = 1.0 if usable else 0.35
+	# Unaffordable: dim only the icon so the red badge stays legible.
+	(_undo_button.get_node("UndoIcon") as CanvasItem).modulate.a = 1.0 if affordable else 0.45
+	_gem_badge.visible = not _undo_is_free()
+	_gem_badge.count = SaveManager.gems
+	_gem_badge.affordable = affordable
+
+
+func _undo_is_free() -> bool:
+	return GameManager.is_editor_playtest or _is_v3_session()
 
 
 func _on_undo_pressed() -> void:
 	if _complete_popup.visible or _tutorial_complete_popup.visible or GameManager.is_tutorial_mode:
 		return
+	if not _grid.can_undo():
+		return
+	var paid := false
+	if not _undo_is_free():
+		if not SaveManager.spend_gems(GemEconomy.UNDO_COST):
+			_gem_badge.shake()
+			return
+		paid = true
 	if _grid.undo_last_move():
 		AudioManager.play_ui_button_press()
+	elif paid:
+		SaveManager.add_gems(GemEconomy.UNDO_COST) # never charge for an undo that did not happen
+
+
+func _on_gems_changed(_balance: int) -> void:
+	_refresh_undo_button()
 
 
 ## The move counter is NOT refunded: undo is a convenience, not a way to buy back moves for stars.

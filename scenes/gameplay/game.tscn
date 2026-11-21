@@ -15,6 +15,7 @@
 [ext_resource type="Script" path="res://scripts/ui/aspect_bar.gd" id="13"]
 [ext_resource type="PackedScene" path="res://scenes/ui/tutorial_panel.tscn" id="14"]
 [ext_resource type="PackedScene" path="res://scenes/ui/tutorial_complete_popup.tscn" id="15"]
+[ext_resource type="Script" path="res://scripts/ui/gem_badge.gd" id="gem_badge"]
 
 [node name="Game" type="Control"]
 process_mode = 3
@@ -324,6 +325,23 @@ texture = ExtResource("10")
 expand_mode = 1
 stretch_mode = 5
 flip_h = true
+
+[node name="GemBadge" type="Control" parent="SafeMargin/Layout/BottomBar/UndoButton"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -78.0
+offset_top = -44.0
+offset_right = 14.0
+offset_bottom = -4.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+script = ExtResource("gem_badge")
 
 [node name="QANextButton" type="Button" parent="SafeMargin/Layout/BottomBar"]
 unique_name_in_owner = true

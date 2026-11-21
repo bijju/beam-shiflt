@@ -51,6 +51,14 @@ var daily_resume_hint_used: bool = false
 var perfect_levels: Dictionary = {}
 ## Achievements: id -> unix time of unlock. Never removed (lifetime, survives NEW GAME).
 var achievements: Dictionary = {}
+## Gem wallet (D119, numbers in GemEconomy). Spent on Undo, earned by first clears. Survives NEW GAME.
+var gems: int = GemEconomy.STARTING_GEMS
+## Highest procedural level that has paid its first-clear gems. NOT reset by NEW GAME, so replaying
+## Levels 1..N after a reset cannot farm gems.
+var gems_rewarded_procedural_level: int = 0
+
+## Emitted whenever the gem balance changes (HUD badge).
+signal gems_changed(balance: int)
 
 ## Player-facing production campaign progress (Milestone 4). Namespaced
 ## separately from the dev-level fields above on purpose - the two
@@ -174,6 +182,8 @@ func _default_data() -> Dictionary:
 		"daily_resume_hint_used": false,
 		"perfect_levels": {},
 		"achievements": {},
+		"gems": GemEconomy.STARTING_GEMS,
+		"gems_rewarded_procedural_level": 0,
 		"campaign_highest_unlocked_level": 1,
 		"campaign_completed_levels": {},
 		"campaign_best_moves_per_level": {},
@@ -244,6 +254,9 @@ func _apply_data(data: Dictionary) -> void:
 	daily_resume_hint_used = bool(data.get("daily_resume_hint_used", false))
 	perfect_levels = _dict_or_empty(data.get("perfect_levels", {}))
 	achievements = _dict_or_empty(data.get("achievements", {}))
+	# A save from before gems existed starts with the same balance as a new player.
+	gems = maxi(0, int(data.get("gems", GemEconomy.STARTING_GEMS)))
+	gems_rewarded_procedural_level = int(data.get("gems_rewarded_procedural_level", 0))
 	# .get() defaults mean a version-1 save (predating these fields)
 	# loads cleanly with fresh campaign progress - see SAVE_VERSION.
 	campaign_highest_unlocked_level = int(data.get("campaign_highest_unlocked_level", 1))
@@ -315,6 +328,8 @@ func to_dict() -> Dictionary:
 		"daily_resume_hint_used": daily_resume_hint_used,
 		"perfect_levels": perfect_levels,
 		"achievements": achievements,
+		"gems": gems,
+		"gems_rewarded_procedural_level": gems_rewarded_procedural_level,
 		"campaign_highest_unlocked_level": campaign_highest_unlocked_level,
 		"campaign_completed_levels": campaign_completed_levels,
 		"campaign_best_moves_per_level": campaign_best_moves_per_level,
@@ -374,6 +389,7 @@ func adopt_cloud_data(cloud: Dictionary) -> void:
 		data[key] = local[key]
 	_apply_data(data)
 	save_game()
+	gems_changed.emit(gems)
 
 
 func is_level_completed(level_id: int) -> bool:
@@ -770,3 +786,34 @@ func unlock_achievement(id: String, unix_time: int) -> bool:
 	achievements[id] = unix_time
 	save_game()
 	return true
+
+
+## --- Gems (D119) ---
+
+func add_gems(amount: int) -> void:
+	if amount <= 0:
+		return
+	gems += amount
+	save_game()
+	gems_changed.emit(gems)
+
+
+## Returns false (and changes nothing) when the balance is too low.
+func spend_gems(amount: int) -> bool:
+	if amount <= 0:
+		return true
+	if gems < amount:
+		return false
+	gems -= amount
+	save_game()
+	gems_changed.emit(gems)
+	return true
+
+
+## Pays the first-clear reward for a procedural level once per level number, ever. Returns gems paid.
+func reward_procedural_first_clear(level_number: int, amount: int) -> int:
+	if level_number <= gems_rewarded_procedural_level:
+		return 0
+	gems_rewarded_procedural_level = level_number
+	add_gems(amount)
+	return amount

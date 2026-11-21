@@ -1793,6 +1793,7 @@ Full architecture, band table, family catalog, measured evidence and known weakn
 
 ## Gameplay enhancement rules (D118)
 
+- **Undo is premium (D119): it costs `GemEconomy.UNDO_COST` gems** (charged in `game.gd`, never in `GridManager`; free only where the save is never written: editor playtest and the TEST sessions). Every gem number lives in `GemEconomy`; gems are earned on FIRST clears only (procedural high-water mark survives NEW GAME, Level Select (QA) never pays). No gem purchases exist - adding them is new IAP scope (StoreConfig + console + Families review) and needs an explicit request.
 - **Undo is never a move and never refunds one.** `GridManager.undo_last_move()` re-simulates silently (no VFX/audio/haptics), never emits `move_made`, is unavailable once solved or while a tutorial locks/restricts input, and its history is cleared by every load/restore. game.gd persists the resume state after it. Do not make undo lower `moves_used`.
 - **Counter-clockwise rotation is a long press on the 4-state tiles only** (`TapGesture`, Fusion/Selector); two-state tiles keep their instant on-press tap. Star optima still count clockwise taps (D118) - do not "fix" that without a decision, it would cost non-long-press players stars.
 - **Haptics share the audio gate exactly** (`play_impacts`); `Haptics` is the only place `Input.vibrate_handheld` is called. Colour Assist (`ColorGlyph`) and target inspection (`BeamInspectFX`) are drawing-only and read `_last_result`; never feed the simulation from them.
