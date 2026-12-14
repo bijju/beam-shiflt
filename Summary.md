@@ -1,6 +1,47 @@
 # Summary.md — dev_ravi work log (newest first)
 
-## 1. iOS plugin download moved to xibbon (fixes a 404) — 2026-12-14
+## 1. iOS end-to-end run, and the issues it found — 2026-12-14
+
+**Branch:** `dev_ravi` · **Commit:** `7104509` · **Status:** committed locally, **not pushed**, verified locally only. **Not yet run on CI.**
+
+### End-to-end testing (of entry 2's plugin download fix)
+All on this Windows machine with Git Bash. Each step's real shell code was taken from `release.yml`.
+- **Download step harness, 36/36:**
+  - Static: the workflow parses and passes `bash -n`, every other step is unchanged, and the pinned hash equals GitHub's published digest for the file, Razion's pin and a fresh download.
+  - Shimmed failures: a wrong hash, a tampered or truncated zip, a failed download and a zip missing the folder each stop the step with nothing copied into `addons/`.
+  - Real network: the new step installs; the old `migueldeicaza` step fails with a 404.
+  - Real curl against a local server: 503 or 404 twice, then the zip, succeeds on the third request; seven failures give up after 7 requests; the old step fails on the first 503.
+  - Broken versions of the step: 11/11 caught.
+- **The iOS job end to end:** the job's own steps ran in order on a clean `git archive` copy, from the version stamp through the unsigned export (Godot 4.7.2). The Xcode project contains both plugin frameworks at the paths CI used on 2026-10-01, the project file links them, and the entitlements carry Sign in with Apple.
+- **Local workarounds:** Godot 4.7.2 in place of CI's 4.7.1, GNU `sed` and Python's zip. The export ran from a temporary `subst X:` drive because of Windows' 260-character path limit; the mapping was removed afterwards. The macOS runner has neither the path limit nor the symlink problem.
+
+### Issues found, and the fixes in `7104509`
+| Issue | Fix |
+|---|---|
+| The unsigned "Export iOS build" branch accepted any non-empty `build/ios`. One local run where Godot stopped part-way left a half-written `BeamShift/` and a `.pck<N>.tmp`, and the step packaged it as a success | Require `BeamShift.xcodeproj/project.pbxproj` and `BeamShift.pck`, non-empty. The signed branch is unchanged |
+| Every iOS export (locally, and in Release CD run 36924049624) printed `Cannot call method 'store_string' on a null value` from `addons/GodotPlayGameServices/export_plugin.gd:47`. Godot calls `_export_begin` for every platform, so the hook tried to write an Android file during an iOS export | Return early unless the export features include `android`, and report a clear error if `strings.xml` cannot be written. This patches a third-party plugin; a comment in the file says to keep it when updating |
+| `test_ui_account.gd::test_offline_sign_in_create_and_reset` failed on any machine without the gitignored `config/firebase_config.local.json` (`FirebaseAuth` reports CONFIG_MISSING before OFFLINE) | The test sets a fake key itself. It stays offline, so the key is never sent |
+| `test_managers.gd::test_level_manager_gating` always failed in the internal-QA pass, because the QA flags open the levels it expected to be locked | It expects the QA-flag result in that pass |
+| `tools/ios_plugin_src/README.md` said CI installs Game Center | It now says only AuthenticationServices is installed, and that iOS cloud save has been inactive in CI builds since `e8f3e77` |
+
+**Checked and found not to need a fix:**
+- CI's 2026-10-01 log also shows compile errors in `players_client.gd` (Play Games plugin). They do not reproduce with Godot 4.7.1 on the current code; the file that pulled it in, `platform_account.gd`, has been deleted since.
+
+### Verification of the fixes
+- **Full suite:** 182 tests, 0 failed (production) and 36, 0 failed (internal-QA). Before: 1 failure in each. Assertions are unchanged: 3,537 and 272.
+- **Export step, 15/15:** the step ran with a fake Godot. The new check refuses a half-written export, a missing `.pck` and an empty project file, all of which the old check accepted. It still packages a finished project, whether Godot exits 0 or 1.
+- **iOS job end to end with the fixes:** the export finishes with 0 script errors.
+- **Play Games hook on Android pack exports:** with an empty game id it runs and prints its own "Game id is empty" message. With a placeholder id it writes `strings.xml` with that id. An iOS pack export skips it.
+
+### Still to do
+1. Push `dev_ravi` when wanted. Three commits are local only: `c066e1b`, `0a1851f` and `7104509`.
+2. On the next Release CD run with `lanes=ios`:
+   - the download step prints `gap.zip: OK`;
+   - no `store_string` error appears;
+   - the export check passes;
+   - the iOS 27 SDK checks in entry 3 pass.
+
+## 2. iOS plugin download moved to xibbon (fixes a 404) — 2026-12-14
 
 **Branch:** `dev_ravi` · **Commit:** `c066e1b` · **Status:** committed locally, **not pushed**, verified locally only. **Not yet run on CI.**
 
@@ -21,16 +62,17 @@ Unchanged: the plugin build, the folders taken from the zip (`GodotApplePluginsA
 - The workflow YAML parses.
 - The step's own script (taken from the YAML) ran locally against the real download. It passed the hash check and installed both folders, including `godot_apple_plugins_authentication_services.gdextension`. Windows `unzip` printed `symlink error` for the macOS framework symlinks; the macOS runner handles those normally.
 - With a wrong hash, the step stopped at the checksum line (exit 1) and put nothing in `addons/`.
-- No game code changed, so the test suite was not rerun.
+- No game code changed, so the test suite was not rerun with this commit.
+- Full end-to-end testing followed the same day: see entry 1.
 
 ### Still to do
 1. Push `dev_ravi` when wanted (this commit is local only).
-2. On the next Release CD run with `lanes=ios`, confirm the step prints `gap.zip: OK` and the extension registers. This lands together with the iOS 27 SDK checks in entry 2 below.
+2. On the next Release CD run with `lanes=ios`, confirm the step prints `gap.zip: OK` and the extension registers. This lands together with the iOS 27 SDK checks in entry 3 below.
 
-### Known stale doc line (not changed)
-`tools/ios_plugin_src/README.md` still says the plugin is used for Game Center cloud save. CI stopped installing Game Center in `e8f3e77` (2026-09-30), so only AuthenticationServices is installed today. That line was already stale before this change.
+### Known stale doc line (fixed in `7104509`, entry 1)
+`tools/ios_plugin_src/README.md` said the plugin is used for Game Center cloud save. CI stopped installing Game Center in `e8f3e77` (2026-09-30), so only AuthenticationServices is installed. The line was already stale before this change.
 
-## 2. iOS builds on the iOS 27 SDK (IOS_SDK_27) — 2026-12-14
+## 3. iOS builds on the iOS 27 SDK (IOS_SDK_27) — 2026-12-14
 
 **Branch:** `dev_ravi` · **Commit:** `3c62414` · **Status:** committed and pushed to `origin/dev_ravi`, verified locally only. **Not yet run on CI.**
 Full rationale: `DECISIONS.md` D120. Playbook: `IOS_SDK_27.md` (BeamShift status in section 11). Pipeline reference: `references/ci-cd.md` section 4.
@@ -60,11 +102,11 @@ Unchanged: the Android job, the release job, the triggers, the minimum iOS versi
 4. Upload to TestFlight, check that no ITMS-90725 email arrives, then install and play (ads, purchase screen, cloud save).
 
 ### Push note
-SSH to GitHub is rejected from this machine's shell (`Permission denied (publickey)`), so the push went over HTTPS with the already-configured `gh` credential helper (`git -c url.https://github.com/.insteadOf=git@github.com: push`). No git config was changed. The push also carries the two earlier local commits (`f786bfd`, `ec818fe`, entry 3 below). `main` was not touched.
+SSH to GitHub is rejected from this machine's shell (`Permission denied (publickey)`), so the push went over HTTPS with the already-configured `gh` credential helper (`git -c url.https://github.com/.insteadOf=git@github.com: push`). No git config was changed. The push also carries the two earlier local commits (`f786bfd`, `ec818fe`, entry 4 below). `main` was not touched.
 
-## 3. Gameplay enhancement pass (Tiers 1-3) + premium Undo (gems) — 2026-11-21
+## 4. Gameplay enhancement pass (Tiers 1-3) + premium Undo (gems) — 2026-11-21
 
-**Branch:** `dev_ravi` · **Date:** 2026-11-21 · **Status:** implemented and committed on `dev_ravi` (`f786bfd`, `ec818fe`), pushed to `origin/dev_ravi` on 2026-12-14 together with work 2, no APK/AAB built, desktop-verified only (Android/iOS device test pending).
+**Branch:** `dev_ravi` · **Date:** 2026-11-21 · **Status:** implemented and committed on `dev_ravi` (`f786bfd`, `ec818fe`), pushed to `origin/dev_ravi` on 2026-12-14 together with work 3, no APK/AAB built, desktop-verified only (Android/iOS device test pending).
 Full rationale: `DECISIONS.md` D118 (Tiers 1-3) and D119 (gems). Standing rules: `CLAUDE.md` → "Gameplay enhancement rules (D118)".
 
 ### What was added
@@ -133,7 +175,7 @@ The Lab pack (T35-T40) opens at procedural Level 200 or after T34.
 - **Device testing** (checklist in `TEST_PLAN.md`): long-press feel, haptic strength, glyph legibility at the smallest cell size, daily rollover at local midnight, hint ladder with real rewarded ads, RECORDS scroll and Android back, T35-T40 readability, gem badge legibility and the 0-gem shake.
 - **Owner/console work:** create Play Games achievement ids and fill `AchievementConfig.PLAY_GAMES_IDS` (all empty, so nothing is reported yet).
 - **Optional follow-ups (only when asked):** gem packs as in-app purchases (new consumable products, console setup, Families-policy review), gems from achievements or rewarded ads, a dedicated Undo icon, a generator version that places Tier 3 mechanics (new version + fingerprint check), a daily leaderboard (needs a backend decision).
-- **Push:** pushed to `origin/dev_ravi` on 2026-12-14 (with work 2). `tools/android_plugin_src/google_signin/.gradle/` is untracked build output and is deliberately left out of the commits.
+- **Push:** pushed to `origin/dev_ravi` on 2026-12-14 (with work 3). `tools/android_plugin_src/google_signin/.gradle/` is untracked build output and is deliberately left out of the commits.
 
 ### Files touched
 Tracked files modified across both passes, and these new files:
