@@ -7056,3 +7056,25 @@ MANUAL TEST REQUIRED (real phone):
 - [ ] Gem badge on the Undo button is readable and does not cover the icon.
 - [ ] At 0 gems the press shakes the badge (reads as "not enough gems"), nothing undoes.
 - [ ] "+N GEMS" line on Level Complete; RECORDS shows the balance.
+
+## iOS 27 SDK build (D120, 2026-12-14) - AUTOMATED locally; CI run MANUAL TEST REQUIRED
+
+What changed: `.github/workflows/release.yml` `ios-appstore` only. It now runs on `runs-on: xcode-27` with `XCODE_APP=/Applications/Xcode_27.2.app` and `MIN_IOS_SDK=27`. The toolchain step checks the SDK, "Validate the built IPA" gates `DTSDKName`, and profile verification hashes with `shasum`. See `IOS_SDK_27.md` section 11.
+
+**AUTOMATED (local, Windows + Git Bash; a scratch harness, not part of `tools/tests/`):**
+- The workflow parses (PyYAML). `guard`, `android-play`, `github-release`, the triggers, the workflow env and every other `ios-appstore` step are byte-identical to before, and the step order is unchanged. Every `run:` script of every job passes `bash -n`, before and after.
+- The pinned `XCODE_APP` path and the iOS 27.2 SDK are listed in the `xcode-27` image readme (image 20261123.0387.2).
+- The three changed steps' real bash ran under shims (`xcrun`, `xcodebuild`, `xcode-select`, `sw_vers`, `plutil`, `security`, BSD `date`) with GitHub's default `bash -e`. 44/44 checks passed:
+  - Toolchain step: SDK 27.2 (selects Xcode 27.2), 27.1 with the pinned Xcode missing (warns), 28.0 (pass), 26.5 signed (fails, ITMS-90725), 26.5 unsigned (warns), missing SDK signed/unsigned (fail/warn), garbage SDK string (fails, never a silent pass).
+  - Profile check: `shasum` of the profile's DER equals the OpenSSL SHA-1 fingerprint of a real generated certificate, which is what `security find-identity` prints. A matching certificate passes, a mismatching one fails, and an empty hash fails.
+  - IPA validation: `iphoneos27.2` and `iphoneos28.0` pass; `iphoneos26.5`, `iphonesimulator27.2` and a missing `DTSDKName` fail with nothing uploaded.
+  - The OLD steps accept the 26.5 cases, which is the gap the change closes.
+- Mutation check: four broken variants (no non-numeric guard, `-gt` instead of `-ge`, no empty-hash guard, SDK error ignoring signed builds) were each caught.
+- Full suite (`tools/tests/run_coverage.ps1`, Godot 4.7.2) gives identical results on the working tree and on a pristine HEAD copy. Production: 182 tests, 1 failure (pre-existing `test_ui_account.gd::test_offline_sign_in_create_and_reset`, no local Firebase config), 3537 assertions, no script errors. Internal-QA: 36 tests, 1 failure (`test_managers.gd::test_level_manager_gating`; QA-pass failures are warnings by design).
+- A first suite run that day produced 550 preload/parse errors in its `%TEMP%\bs_cov` copy, plus 5 gameplay-test failures caused by them. Two clean runs after it did not reproduce this. If gameplay tests fail together with `Could not preload resource` errors, re-run before suspecting code.
+
+**MANUAL TEST REQUIRED (needs the GitHub Actions run; `IOS_SDK_27.md` section 7):**
+- [ ] Manual Release CD run, `lanes=ios`, with the signing secrets. The toolchain step prints `Xcode 27.2` and `iPhoneOS SDK: 27.2`.
+- [ ] The export log names `iPhoneOS27.2.sdk`. AdMob v5.1.0, godot-store-kit v1.5.0, GodotApplePlugins `bfade13` and the Godot 4.7.1 templates link on Xcode 27. `min_ios_version` 17.0 is accepted.
+- [ ] "Validate the built IPA" prints `PASS  DTSDKName = iphoneos27.2` and `INFO  DTXcode=27xx`.
+- [ ] TestFlight upload (`testflight_upload` ticked or a tag), no ITMS-90725 mail, then install from TestFlight and play a few levels, including ads, the purchase screen and a cloud save.

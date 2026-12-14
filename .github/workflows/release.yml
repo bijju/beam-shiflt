@@ -352,24 +352,50 @@ jobs:
     if: >-
       (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch')
       && (github.event_name != 'workflow_dispatch' || inputs.lanes != 'android')
-    # Pinned, not macos-latest: App Store Connect uploads need Xcode 26 and
-    # the iOS 26 SDK since 2026-04-28, and an unpinned label moves silently.
-    runs-on: macos-26
+    # From April 2027 App Store Connect takes only apps built with the iOS 27
+    # SDK (ITMS-90725). Xcode 27 is not on the macos-26 image, whose newest
+    # Xcode (26.6) links the iOS 26.5 SDK that the 1.0.1 upload used; it has
+    # its own image, labelled xcode-27 (actions/runner-images#15397). Pinned,
+    # not macos-latest: an unpinned label moves silently. See IOS_SDK_27.md.
+    runs-on: xcode-27
     timeout-minutes: 90
+    env:
+      XCODE_APP: /Applications/Xcode_27.2.app   # newest on image 20261123.0387.2
+      MIN_IOS_SDK: 27
     steps:
       - uses: actions/checkout@v4
 
+      # Runs before anything that builds: every later xcodebuild, xcrun and the
+      # Godot export use the Xcode chosen here. Apple checks the SDK the app was
+      # linked against (DTSDKName), not the Xcode number, so the SDK itself is
+      # checked. A too-old SDK stops the job when a signed IPA will be built;
+      # without the Apple secrets only the unsigned Xcode project is exported
+      # (compiled later by whatever Xcode opens it), so there it only warns.
       - name: Select and report toolchain (no secrets)
+        env:
+          SIGNED_BUILD: ${{ needs.guard.outputs.has_ios }}
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.app/Contents/Developer 2>/dev/null || \
-            echo "Xcode_26.app not found; staying on the image default"
+          set -euo pipefail
+          if [ -d "$XCODE_APP" ]; then
+            sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          else
+            echo "::warning::$XCODE_APP is not on this image; using its default Xcode"
+            ls -d /Applications/Xcode*.app || true
+          fi
           sw_vers
           xcodebuild -version
           xcodebuild -showsdks | grep -i "iphoneos" || true
-          major=$(xcodebuild -version | head -1 | sed -E 's/Xcode ([0-9]+).*/\1/')
-          if [ "${major:-0}" -lt 26 ]; then
-            echo "::error::Xcode $major is below the Xcode 26 minimum for App Store Connect uploads"
-            exit 1
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || true)
+          echo "iPhoneOS SDK: ${sdk:-none}"
+          major=${sdk%%.*}
+          case "$major" in ''|*[!0-9]*) major=0 ;; esac
+          if [ "$major" -lt "$MIN_IOS_SDK" ]; then
+            msg="iPhoneOS SDK ${sdk:-none} is below the iOS $MIN_IOS_SDK SDK App Store Connect requires (ITMS-90725)"
+            if [ "$SIGNED_BUILD" = "true" ]; then
+              echo "::error::$msg"
+              exit 1
+            fi
+            echo "::warning::$msg; continuing because without the Apple secrets only the unsigned Xcode project is exported"
           fi
 
       - name: Cache Godot + export templates
@@ -455,10 +481,12 @@ jobs:
           ids=$(security find-identity -v -p codesigning)
           echo "$ids" | grep -q "Distribution" || fail "No Apple Distribution identity in the keychain after import"
           # The profile must embed the exact certificate that was imported.
+          # shasum ships with macOS; the image's default openssl moved to 4.x
+          # (actions/runner-images#14856), so do not depend on its subcommands.
           matched=0; i=0
           while der=$(plutil -extract DeveloperCertificates.$i raw -o - "$P" 2>/dev/null); do
-            sha=$(printf '%s' "$der" | base64 --decode | openssl sha1 | awk '{print toupper($NF)}')
-            if echo "$ids" | grep -q "$sha"; then matched=1; fi
+            sha=$(printf '%s' "$der" | base64 --decode | shasum -a 1 | awk '{print toupper($1)}')
+            if [ -n "$sha" ] && echo "$ids" | grep -q "$sha"; then matched=1; fi
             i=$((i+1))
           done
           [ "$matched" = 1 ] || fail "Imported certificate is not one of the certificates embedded in the profile"
@@ -610,6 +638,14 @@ jobs:
           check "CFBundleIdentifier" "$(val "$PL" CFBundleIdentifier)" "$PACKAGE_NAME"
           check "CFBundleShortVersionString" "$(val "$PL" CFBundleShortVersionString)" "$EXPECT_VERSION"
           check "CFBundleVersion" "$(val "$PL" CFBundleVersion)" "$EXPECT_BUILD"
+
+          # ITMS-90725: Apple reads the SDK the app was linked against from
+          # DTSDKName (iphoneos27.2, ...); never hand it an older-SDK build.
+          sdkname=$(val "$PL" DTSDKName || true)
+          sdkmajor=$(printf '%s' "$sdkname" | sed -nE 's/^iphoneos([0-9]+).*/\1/p')
+          if [ -n "$sdkmajor" ] && [ "$sdkmajor" -ge "$MIN_IOS_SDK" ]; then ok "DTSDKName = $sdkname (iOS $MIN_IOS_SDK SDK or later)"
+          else nope "DTSDKName (got '$sdkname', need iphoneos$MIN_IOS_SDK or later - ITMS-90725)"; fi
+          echo "INFO  DTXcode=$(val "$PL" DTXcode || true) DTXcodeBuild=$(val "$PL" DTXcodeBuild || true) MinimumOSVersion=$(val "$PL" MinimumOSVersion || true)"
 
           gad=$(val "$PL" GADApplicationIdentifier || true)
           if [ -z "$gad" ]; then nope "GADApplicationIdentifier present"; else ok "GADApplicationIdentifier present"; fi

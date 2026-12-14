@@ -200,7 +200,7 @@ added via **"Draft Submission (N)"** (never "Create New Submission"). Before Pla
 - [ ] signed AAB (`Release CD`), uploaded via `PLAY_SERVICE_ACCOUNT_JSON` or by hand
 - [ ] Play Console: listing, privacy policy URL (`StoreConfig.PRIVACY_POLICY_URL`, empty = BLOCKER), Data safety, IARC, Families/target audience, Advertising-ID declaration + AD_ID permission decision (item 4 above)
 
-**IOS** (final archive/sign/upload needs macOS: the `ios-appstore` job on `macos-26`)
+**IOS** (final archive/sign/upload needs macOS: the `ios-appstore` job on the `xcode-27` image, Xcode 27.2 / iOS 27 SDK; App Store Connect refuses older-SDK builds from April 2027, ITMS-90725. See `IOS_SDK_27.md` and D120)
 - [ ] Apple Team ID (`APPLE_TEAM_ID`), bundle id registered with Game Center + iCloud container `iCloud.com.foursagez.beamshift`
 - [ ] distribution certificate + provisioning profile (`IOS_DIST_CERT_B64`, `IOS_DIST_CERT_PASSWORD`, `IOS_PROVISIONING_PROFILE_B64`)
 - [ ] AdMob iOS ids (`ADMOB_IOS_APP_ID`, `ADMOB_IOS_REWARDED_ID`, `ADMOB_IOS_INTERSTITIAL_ID`)

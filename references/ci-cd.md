@@ -7,6 +7,10 @@ the workflow changes — a stale reference here is worse than none.
 
 **Status as of 2026-09-29: the iOS lane has never been executed.** Everything below
 describes what the workflow is written to do, not what has been observed to work.
+*(Superseded: the lane has since run. Release CD run 36924049624 on 2026-10-01 produced
+TestFlight 1.0.1, build 10001.12.1, on Xcode 26.6 with the iOS 26.5 SDK. On 2026-12-14 the job
+moved to the `xcode-27` image; see section 4 and `IOS_SDK_27.md`. That move has not run on CI
+yet.)*
 
 ## 1. Overview
 
@@ -45,11 +49,30 @@ It does **not** run on an ordinary push/merge to `main` — only the Android lan
 
 ## 4. macOS runner architecture
 
-`runs-on: macos-26` — pinned, not `macos-latest`. App Store Connect uploads have required
-Xcode 26 and the iOS 26 SDK since 2026-04-28; an unpinned `-latest` label moves silently and
-could drop below that floor without warning. The first step re-selects
-`/Applications/Xcode_26.app` if present and hard-fails if the resolved Xcode major version
-is below 26.
+`runs-on: xcode-27`, pinned rather than `macos-latest`, because an unpinned label moves
+silently. From April 2027 App Store Connect refuses apps that were not built with the iOS 27
+SDK (ITMS-90725). GitHub keeps Xcode 27 on its own image, labelled `xcode-27`
+(actions/runner-images#15397). The `macos-26` image tops out at Xcode 26.6, which links the
+iOS 26.5 SDK. Full playbook: `IOS_SDK_27.md`, with BeamShift's status in its section 11.
+
+Job env: `XCODE_APP=/Applications/Xcode_27.2.app` (the newest Xcode on image
+20261123.0387.2) and `MIN_IOS_SDK=27`. The first step after checkout, "Select and report
+toolchain", runs before anything that builds:
+- It `xcode-select`s `XCODE_APP`. If that Xcode has been removed from the image, the step
+  warns, lists the Xcodes that are present and continues on the image default.
+- It reads the SDK with `xcrun --sdk iphoneos --show-sdk-version`. Apple checks the SDK
+  (`DTSDKName`), not the Xcode version number.
+- If the SDK major is below `MIN_IOS_SDK`, or is missing or unreadable, the step **fails
+  when the Apple signing secrets exist** (`has_ios`). Otherwise it only warns, because the
+  unsigned Xcode project is compiled later by whatever Xcode opens it.
+
+The old step (`sudo xcode-select -s /Applications/Xcode_26.app ... || echo "not found"`)
+never found that path and silently used the image default. The 1.0.1 build used Xcode 26.6
+with `iPhoneOS26.5.sdk` that way.
+
+**When Apple next raises the floor** (iOS 28 SDK), make the same three edits: the
+`runs-on:` label, `XCODE_APP` and `MIN_IOS_SDK`. The `DTSDKName` gate in "Validate the built
+IPA" reads `MIN_IOS_SDK` too.
 
 ## 5. Godot iOS export flow
 
@@ -191,7 +214,7 @@ stamps them into `provisioning_profile_uuid_release` and `provisioning_profile_s
 `CFBundleVersion=10001.<run_number>.<run_attempt>` (e.g. 10001.9.1: major*10000+minor*100+patch, then the GitHub run number and attempt; `IOS_BUILD_RUN` in `tools/ci/stamp_version.sh`, iOS only). It deliberately does not match the
 Android build number (10004); Apple needs a higher build number for every upload of the same version, and run_number only grows, so a repeated `1.0.1` run can never collide. Android is unchanged (still major*10000+minor*100+patch).
 
-**IPA validation:** the "Validate the built IPA" step runs after the export and before the TestFlight upload and fails the job on any mismatch (bundle id, version, build number, production AdMob id vs `ADMOB_IOS_APP_ID` without printing it, not the Google sample id, 50 SKAdNetworkItems, no NSUserTrackingUsageDescription, ITSAppUsesNonExemptEncryption=false, PrivacyInfo.xcprivacy with NSPrivacyTracking=false and no tracking domains). **TestFlight upload:** runs only when `has_ios` and `has_ios_upload` (ASC_KEY_ID, ASC_ISSUER_ID, ASC_API_PRIVATE_KEY) are true AND (the ref is a `v*` tag OR the manual `testflight_upload` box is ticked).
+**IPA validation:** the "Validate the built IPA" step runs after the export and before the TestFlight upload and fails the job on any mismatch (bundle id, version, build number, `DTSDKName` of `iphoneos<MIN_IOS_SDK>` or later (ITMS-90725; `DTXcode`, `DTXcodeBuild` and `MinimumOSVersion` are printed as INFO), production AdMob id vs `ADMOB_IOS_APP_ID` without printing it, not the Google sample id, 50 SKAdNetworkItems, no NSUserTrackingUsageDescription, ITSAppUsesNonExemptEncryption=false, PrivacyInfo.xcprivacy with NSPrivacyTracking=false and no tracking domains). **TestFlight upload:** runs only when `has_ios` and `has_ios_upload` (ASC_KEY_ID, ASC_ISSUER_ID, ASC_API_PRIVATE_KEY) are true AND (the ref is a `v*` tag OR the manual `testflight_upload` box is ticked).
 
 **The run:** manual `workflow_dispatch`, `lanes=ios`, `version=1.0.1`, artifact only, no
 TestFlight upload. The workflow file must exist on the default branch (`main`) before GitHub
@@ -221,6 +244,15 @@ substitute for it.
 
 ## 13. Troubleshooting checklist
 
+- **`iPhoneOS SDK X is below the iOS 27 SDK ... (ITMS-90725)`** (toolchain step) or **`FAIL
+  DTSDKName`** (IPA validation): the job ran on an image without the iOS 27 SDK. Open the
+  "Set up job" step's `Included Software` link and check that the `runs-on:` label is still
+  `xcode-27` and that `XCODE_APP` names an Xcode listed there. Fix the label or the path.
+  Never lower `MIN_IOS_SDK`.
+- **Profile verification fails with "Imported certificate is not one of ..."**: the step
+  compares `shasum -a 1` of each certificate in the profile against `security find-identity`.
+  It deliberately no longer uses `openssl`, whose default on the image moved to 4.x. Check
+  that the `.p12` and the profile really belong together before suspecting the hash.
 - **`stamp failed: ... matched 0 line(s)`** — a key `stamp_version.sh` expects to substitute
   does not exist (or exists more than once) in `export_presets.cfg`. Check the exact
   `pattern` argument in `tools/ci/stamp_version.sh` against a `grep -n` of the preset before
