@@ -8,7 +8,8 @@ needed. Read this before assuming a Swift plugin needs to be written here.
 ## What was found during inspection
 
 This project already vendors one third-party iOS GDExtension for native Apple APIs:
-**GodotApplePlugins** (`github.com/migueldeicaza/GodotApplePlugins`, SwiftGodot-based),
+**GodotApplePlugins** (`github.com/xibbon/GodotApplePlugins`, SwiftGodot-based; it moved
+from `migueldeicaza/`, whose release URLs have returned 404 since 2026-10-28),
 pinned at build `bfade13ff8b6027ede438bac637b5bf93057d404` in
 `.github/workflows/release.yml`, currently used for `GodotApplePluginsGameCenter`
 (`scripts/cloud/game_center_cloud_backend.gd`, cloud save).

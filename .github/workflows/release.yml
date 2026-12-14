@@ -534,14 +534,22 @@ jobs:
       # tools/ios_plugin_src/README.md). Not vendored in-repo: its
       # xcframework is large and only this job ever needs it, so the pinned
       # release is fetched here instead. It needs the shared SwiftGodot runtime
-      # beside them.
+      # beside them. The project was transferred to the xibbon org, and the old
+      # migueldeicaza/GodotApplePlugins name was re-created on 2026-10-28 with no
+      # releases, so its URLs return 404. Same fix as Razion 414c289/44725cc.
       - name: Install the AuthenticationServices extension
         env:
           GAP_BUILD: bfade13ff8b6027ede438bac637b5bf93057d404
+          # SHA-256 of GodotApplePlugins-addons-<GAP_BUILD>.zip, 53,720,526 bytes.
+          # A changed or substituted file fails the job instead of being signed
+          # into the app.
+          GAP_SHA256: 2ba567042f58624b200c09eab70ac475b3dfd752466793ed8068df55688bfd3f
         run: |
           set -euo pipefail
-          url="https://github.com/migueldeicaza/GodotApplePlugins/releases/download"
-          curl -fsSL -o /tmp/gap.zip             "$url/build-$GAP_BUILD/GodotApplePlugins-addons-$GAP_BUILD.zip"
+          url="https://github.com/xibbon/GodotApplePlugins/releases/download"
+          curl -fsSL --retry 6 --retry-delay 5 --retry-all-errors -o /tmp/gap.zip \
+            "$url/build-$GAP_BUILD/GodotApplePlugins-addons-$GAP_BUILD.zip"
+          echo "$GAP_SHA256  /tmp/gap.zip" | shasum -a 256 -c -
           unzip -q -o /tmp/gap.zip -d /tmp/gap
           for a in GodotApplePluginsAuthenticationServices GodotApplePluginsRuntime; do
             src=$(find /tmp/gap -type d -name "$a" -maxdepth 3 | head -1)
