@@ -605,10 +605,16 @@ jobs:
             sed -i '' 's|^application/export_project_only=false$|application/export_project_only=true|' export_presets.cfg
             grep -q '^application/export_project_only=true$' export_presets.cfg
             $GODOT --headless --path . --export-release "iOS" build/ios/${APP_NAME}.ipa || true
-            if [ -z "$(ls -A build/ios 2>/dev/null)" ]; then
-              echo "::error::iOS project export produced nothing"
-              exit 1
-            fi
+            # Godot can stop part-way and still leave files behind (a half-written
+            # ${APP_NAME}/ folder and a ${APP_NAME}.pck<N>.tmp), so "build/ios is not
+            # empty" is not enough: require the finished project file and game data.
+            for f in "${APP_NAME}.xcodeproj/project.pbxproj" "${APP_NAME}.pck"; do
+              if [ ! -s "build/ios/$f" ]; then
+                echo "::error::iOS project export is incomplete: build/ios/$f is missing or empty"
+                ls -la build/ios || true
+                exit 1
+              fi
+            done
             (cd build/ios && zip -q -r ../../out/${APP_NAME}-${{ needs.guard.outputs.version }}-ios-xcode.zip .)
             echo "Unsigned Xcode project packaged"
           fi

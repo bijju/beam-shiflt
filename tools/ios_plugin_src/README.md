@@ -11,8 +11,11 @@ This project already vendors one third-party iOS GDExtension for native Apple AP
 **GodotApplePlugins** (`github.com/xibbon/GodotApplePlugins`, SwiftGodot-based; it moved
 from `migueldeicaza/`, whose release URLs have returned 404 since 2026-10-28),
 pinned at build `bfade13ff8b6027ede438bac637b5bf93057d404` in
-`.github/workflows/release.yml`, currently used for `GodotApplePluginsGameCenter`
-(`scripts/cloud/game_center_cloud_backend.gd`, cloud save).
+`.github/workflows/release.yml`. CI installs only `GodotApplePluginsAuthenticationServices`
+(plus the shared `GodotApplePluginsRuntime`) from it. `GodotApplePluginsGameCenter`, which
+`scripts/cloud/game_center_cloud_backend.gd` drives for cloud save, has not been installed
+since `e8f3e77` (2026-09-30) removed it with the Game Center and iCloud entitlements, so iOS
+cloud save is inactive in CI builds.
 
 That same repository — and the exact same pinned release build (confirmed by downloading
 and inspecting its zip contents during this pass) — also ships

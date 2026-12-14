@@ -4,15 +4,18 @@ const FakeNative := preload("res://tools/tests/fakes/fake_native_auth.gd")
 
 var _online: bool
 var _auth_state: Dictionary
+var _config: Dictionary
 
 
 func before_each() -> void:
 	_online = InternetManager.is_online
 	_auth_state = {"u": FirebaseAuth._uid, "e": FirebaseAuth._email, "r": FirebaseAuth._refresh_token}
+	_config = FirebaseConfig._cache
 
 
 func after_each() -> void:
 	InternetManager.is_online = _online
+	FirebaseConfig._cache = _config
 	FirebaseAuth._uid = _auth_state["u"]
 	FirebaseAuth._email = _auth_state["e"]
 	FirebaseAuth._refresh_token = _auth_state["r"]
@@ -59,6 +62,10 @@ func test_validation_messages() -> void:
 
 func test_offline_sign_in_create_and_reset() -> void:
 	var s := await _screen()
+	# FirebaseAuth reports CONFIG_MISSING before OFFLINE, and the real key lives in the
+	# gitignored config/firebase_config.local.json: without a key here this test only
+	# passed on machines that have that file. Offline, the key is never sent anywhere.
+	FirebaseConfig._cache = {"web_api_key": "test-key"}
 	InternetManager.is_online = false
 	_fill(s, "a@b.c", "secret1")
 	s._on_primary_pressed()

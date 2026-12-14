@@ -37,6 +37,13 @@ class AndroidExportPlugin extends EditorExportPlugin:
 
 
 	func _export_begin(features: PackedStringArray, is_debug: bool, path: String, flags: int) -> void:
+		# BeamShift patch: Godot calls _export_begin for every platform, not only the ones
+		# _supports_platform accepts. On an iOS export get_option() returns null (not ""), so
+		# the original code went on to open android/build/... and failed with "Cannot call
+		# method 'store_string' on a null value" (seen in Release CD's iOS job). Keep this
+		# guard if the plugin is updated.
+		if not features.has("android"):
+			return
 		var id = get_option("godot_play_game_services/game_id")
 		if id == "":
 			printerr("[{plugin_name}] Export [Game id] is empty.".format({"plugin_name": _plugin_name}))
@@ -44,6 +51,9 @@ class AndroidExportPlugin extends EditorExportPlugin:
 			return
 
 		var file := FileAccess.open("android/build/res/values/strings.xml", FileAccess.WRITE)
+		if file == null:
+			printerr("[{plugin_name}] Cannot write android/build/res/values/strings.xml ({err}); is the Android build template installed?".format({"plugin_name": _plugin_name, "err": error_string(FileAccess.get_open_error())}))
+			return
 		file.store_string("<?xml version=\"1.0\" encoding=\"utf-8\"?><resources><string translatable=\"false\" name=\"game_services_project_id\">%s</string></resources>" % id)
 		[]
 

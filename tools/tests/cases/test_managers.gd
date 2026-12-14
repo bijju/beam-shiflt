@@ -97,24 +97,28 @@ func test_level_manager_gating() -> void:
 	ok(not LevelManager.is_tutorial_level_selectable(5))
 	SaveManager.record_tutorial_level_result(1, 34)
 	ok(LevelManager.is_tutorial_level_selectable(2))
-	ok(not LevelManager.is_tutorial_level_selectable(12), "era 2 tutorials need Level 100")
+	# The suite also runs this in the internal-QA pass, where the QA flags open every gated
+	# tutorial and campaign level: there the gated cases must read "open", not "locked".
+	var qa_tut := LevelManager.UNLOCK_ALL_ERA_2_TUTORIALS_FOR_TESTING
+	var qa_camp := LevelManager.UNLOCK_ALL_CAMPAIGN_LEVELS_FOR_TESTING
+	eq(LevelManager.is_tutorial_level_selectable(12), qa_tut, "era 2 tutorials need Level 100 (QA opens them)")
 	SaveManager.tutorial_highest_unlocked_level = 12
-	ok(not LevelManager.is_tutorial_level_selectable(12))
+	eq(LevelManager.is_tutorial_level_selectable(12), qa_tut, "unlocked T12 still needs Level 100")
 	SaveManager.campaign_completed_levels["100"] = true
 	ok(LevelManager.is_tutorial_level_selectable(12))
-	ok(not LevelManager.is_fusion_tutorial_selectable(LevelManager.FUSION_TUTORIAL_FIRST))
+	eq(LevelManager.is_fusion_tutorial_selectable(LevelManager.FUSION_TUTORIAL_FIRST), qa_tut, "T21 before its level")
 	SaveManager.procedural_current_level = LevelManager.FUSION_TUTORIAL_UNLOCK_PROCEDURAL_LEVEL
 	ok(LevelManager.is_fusion_tutorial_selectable(LevelManager.FUSION_TUTORIAL_FIRST))
 	ok(LevelManager.is_tutorial_level_selectable(LevelManager.FUSION_TUTORIAL_FIRST))
-	ok(not LevelManager.is_fusion_tutorial_selectable(LevelManager.FUSION_TUTORIAL_FIRST + 1))
-	ok(not LevelManager.is_selector_tutorial_selectable(LevelManager.SELECTOR_TUTORIAL_FIRST))
+	eq(LevelManager.is_fusion_tutorial_selectable(LevelManager.FUSION_TUTORIAL_FIRST + 1), qa_tut, "T22 is sequential")
+	eq(LevelManager.is_selector_tutorial_selectable(LevelManager.SELECTOR_TUTORIAL_FIRST), qa_tut, "T29 before its level")
 	SaveManager.procedural_current_level = LevelManager.SELECTOR_TUTORIAL_UNLOCK_PROCEDURAL_LEVEL
 	ok(LevelManager.is_selector_tutorial_selectable(LevelManager.SELECTOR_TUTORIAL_FIRST))
 	ok(LevelManager.is_tutorial_level_selectable(LevelManager.SELECTOR_TUTORIAL_FIRST))
-	ok(not LevelManager.is_selector_tutorial_selectable(LevelManager.SELECTOR_TUTORIAL_FIRST + 1))
+	eq(LevelManager.is_selector_tutorial_selectable(LevelManager.SELECTOR_TUTORIAL_FIRST + 1), qa_tut, "T30 is sequential")
 	SaveManager.fusion_tutorial_nudge_seen = false
 	SaveManager.procedural_current_level = 1
-	ok(not LevelManager.should_show_fusion_tutorial_nudge())
+	eq(LevelManager.should_show_fusion_tutorial_nudge(), BuildConfig.QA_TOOLS, "nudge waits for its level (QA shows it)")
 	SaveManager.procedural_current_level = LevelManager.FUSION_TUTORIAL_UNLOCK_PROCEDURAL_LEVEL
 	ok(LevelManager.should_show_fusion_tutorial_nudge())
 	SaveManager.fusion_tutorial_nudge_seen = true
@@ -129,7 +133,7 @@ func test_level_manager_gating() -> void:
 	SaveManager.completed_levels = {"1": true, "2": true}
 	eq(LevelManager.get_continue_level_id(), 2)
 	ok(LevelManager.is_campaign_level_selectable(1))
-	ok(not LevelManager.is_campaign_level_selectable(60))
+	eq(LevelManager.is_campaign_level_selectable(60), qa_camp, "Level 60 is still locked (QA opens it)")
 	ok(LevelManager.procedural_generator_version_for_new_play(5) in [2, 3, 4])
 	eq(LevelManager.procedural_generator_version_for_new_play(2001), ProceduralLevelGenerator.GENERATOR_VERSION_V5)
 	eq(LevelManager.get_procedural_level_count(), ProceduralLevelGenerator.MAX_LEVEL)
