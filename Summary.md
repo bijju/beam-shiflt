@@ -1,11 +1,45 @@
-# Summary.md — Gameplay enhancement pass (Tiers 1-3) + premium Undo (gems)
+# Summary.md — dev_ravi work log (newest first)
 
-**Branch:** `dev_ravi` · **Date:** 2026-11-21 · **Status:** implemented and committed locally on `dev_ravi` (not pushed), no APK/AAB built, desktop-verified only (Android/iOS device test pending).
+## 1. iOS builds on the iOS 27 SDK (IOS_SDK_27) — 2026-12-14
+
+**Branch:** `dev_ravi` · **Commit:** `3c62414` · **Status:** committed and pushed to `origin/dev_ravi`, verified locally only. **Not yet run on CI.**
+Full rationale: `DECISIONS.md` D120. Playbook: `IOS_SDK_27.md` (BeamShift status in section 11). Pipeline reference: `references/ci-cd.md` section 4.
+
+### Why
+From April 2027, App Store Connect refuses iOS builds that were not made with the iOS 27 SDK (ITMS-90725). BeamShift's last TestFlight build is 1.0.1 (build 10001.12.1, Release CD run 36924049624, 2026-10-01). It was built with Xcode 26.6 and the iOS 26.5 SDK. The workflow tried to select `Xcode_26.app`, which does not exist on GitHub's `macos-26` image, and silently carried on with the image default. Xcode 27 lives only on GitHub's separate `xcode-27` image.
+
+### What changed (`.github/workflows/release.yml`, iOS job only)
+| Change | Effect |
+|---|---|
+| `runs-on: macos-26` → `xcode-27`; job env `XCODE_APP=/Applications/Xcode_27.2.app`, `MIN_IOS_SDK=27` | Builds with Xcode 27.2 and the iOS 27.2 SDK |
+| New toolchain check, before anything builds | Fails a signed build if the SDK is below 27, missing or unreadable; an unsigned-project run (no Apple secrets) only warns. If Xcode 27.2 is ever removed from the image, it warns and uses the image default, which still has to pass the SDK check |
+| "Validate the built IPA" checks `DTSDKName` | An IPA not built with `iphoneos27` or later never reaches TestFlight; Xcode and minimum-iOS details are printed |
+| Profile check uses macOS `shasum` instead of `openssl sha1` | The new image ships OpenSSL 4.1; an empty hash can no longer match by accident |
+
+Unchanged: the Android job, the release job, the triggers, the minimum iOS version (17.0, so no players are dropped), Godot 4.7.1, the plugin versions and the upload method.
+
+### Verification
+- **Workflow tested end to end with a local harness (not on CI).** The workflow parses. Every shell step in every job passes a syntax check. All other jobs and steps are byte-identical to before. The three changed steps' real shell code ran with stand-ins for the macOS tools: **44/44 checks passed** across 20 scenarios (SDK 27.2, 27.1, 28.0, 26.5, missing or garbage SDK, signed and unsigned runs, matching and mismatching certificates, IPAs with good and bad SDK names). The old steps accept the iOS 26.5 cases; the new ones refuse them. Four deliberately broken versions of the change were each caught.
+- **Game test suite:** identical on the working tree and on untouched HEAD. 182 tests, 1 failure: the known pre-existing `test_ui_account.gd::test_offline_sign_in_create_and_reset`, which needs a local Firebase config. No game code changed.
+- **Honest note:** the first suite run that day failed 5 gameplay tests because of 550 asset-loading errors in its temporary copy. Two clean runs after it did not reproduce them.
+
+### Still to do
+1. Run Release CD manually with `lanes=ios` (signing secrets present; tick `testflight_upload` when ready).
+2. Confirm the toolchain step prints `iPhoneOS SDK: 27.2` and the IPA check prints `PASS  DTSDKName = iphoneos27.2`.
+3. Confirm the prebuilt plugins link on Xcode 27. The StoreKit extension (godot-store-kit v1.5.0) and Godot 4.7.1 have not been proven on Xcode 27 by any of our games yet.
+4. Upload to TestFlight, check that no ITMS-90725 email arrives, then install and play (ads, purchase screen, cloud save).
+
+### Push note
+SSH to GitHub is rejected from this machine's shell (`Permission denied (publickey)`), so the push went over HTTPS with the already-configured `gh` credential helper (`git -c url.https://github.com/.insteadOf=git@github.com: push`). No git config was changed. The push also carries the two earlier local commits (`f786bfd`, `ec818fe`, entry 2 below). `main` was not touched.
+
+## 2. Gameplay enhancement pass (Tiers 1-3) + premium Undo (gems) — 2026-11-21
+
+**Branch:** `dev_ravi` · **Date:** 2026-11-21 · **Status:** implemented and committed on `dev_ravi` (`f786bfd`, `ec818fe`), pushed to `origin/dev_ravi` on 2026-12-14 together with work 1, no APK/AAB built, desktop-verified only (Android/iOS device test pending).
 Full rationale: `DECISIONS.md` D118 (Tiers 1-3) and D119 (gems). Standing rules: `CLAUDE.md` → "Gameplay enhancement rules (D118)".
 
-## What was added
+### What was added
 
-### Tier 1 — feel and accessibility
+#### Tier 1 — feel and accessibility
 | Feature | Where the player sees it | Key code |
 |---|---|---|
 | **Undo (premium, 1 gem)** | HUD right plate (mirrored reset icon) with a gem-balance badge | `GridManager.undo_last_move()` / `can_undo()`; pricing in `game.gd` + `GemEconomy` |
@@ -14,7 +48,7 @@ Full rationale: `DECISIONS.md` D118 (Tiers 1-3) and D119 (gems). Standing rules:
 | **Target inspection** | Tap a target: flashes the nearest beam and the gap | `GridManager.inspect_target()`, `BeamInspectFX` |
 | **Haptics** | Settings "Vibration" (mobile only): 18 / 40 / 70 ms | `Haptics` |
 
-### Tier 2 — retention
+#### Tier 2 — retention
 | Feature | Where the player sees it | Key code |
 |---|---|---|
 | **Daily puzzle** | Main Menu DAILY button; streaks | `DailyPuzzle`, `GameManager.start_daily()`, `SaveManager.daily_*` |
@@ -22,7 +56,7 @@ Full rationale: `DECISIONS.md` D118 (Tiers 1-3) and D119 (gems). Standing rules:
 | **Hint ladder** | Hint presses: target nudge → tile → orientation ghost | `HintManager.progressive`, `HintGhost` |
 | **Achievements** | 17 achievements + RECORDS screen from the Main Menu | `Achievements`, `AchievementConfig`, `achievements_screen` |
 
-### Gems (premium Undo, D119)
+#### Gems (premium Undo, D119)
 Undo costs **1 gem** per press. Gems are earned by play only; there are no gem purchases.
 
 | Rule | Value |
@@ -36,7 +70,7 @@ Undo costs **1 gem** per press. Gems are earned by play only; there are no gem p
 
 All numbers live in `scripts/managers/gem_economy.gd`. The wallet (`SaveManager.gems`) syncs with cloud saves and survives NEW GAME. The balance shows on the Undo badge, as "+N GEMS" on Level Complete and on the RECORDS screen.
 
-### Tier 3 — new mechanics (opt-in, handcrafted tutorials only)
+#### Tier 3 — new mechanics (opt-in, handcrafted tutorials only)
 | Mechanic | Visual cue | Tutorials |
 |---|---|---|
 | **Linked mirrors** — one tap turns every mirror in the group, one move | Violet letter badge | T35 Linked Pair, T36 Shared Turn |
@@ -45,7 +79,7 @@ All numbers live in `scripts/managers/gem_economy.gd`. The wallet (`SaveManager.
 
 The Lab pack (T35-T40) opens at procedural Level 200 or after T34.
 
-## Decisions taken (owner did not object)
+### Decisions taken (owner did not object)
 - Undo never refunds a move and never counts as one.
 - Undo is premium (1 gem); gems are earned from first clears and the daily puzzle, with no real-money packs yet (D119).
 - iOS achievements are in-game only (Game Center entitlements were dropped earlier, `e8f3e77`).
@@ -54,7 +88,7 @@ The Lab pack (T35-T40) opens at procedural Level 200 or after T34.
 - Perfect requires a *proven* optimum (handcrafted or solver-verified), never `intended_moves`.
 - The daily puzzle is a separate mode: it never touches procedural progression, best stars, ad cadence or QA +50.
 
-## Verification
+### Verification
 - **Automated:** 3 new test files (`tools/tests/cases/test_gameplay_tier1.gd` 13 tests, `tier2` 10, `tier3` 10) plus two updated hint tests in `test_game_session.gd`, and `test_gems.gd` (8 tests: wallet and old-save default, reward amounts, no farming after NEW GAME, Undo charged / refused at 0 / free in editor playtest, campaign and daily first-clear rewards). Every T35-T40 board is exhaustively proven to have exactly one solution at the expected minimum taps (1, 2, 1, 2, 1, 3).
 - **Latest run (production pass):** 180 of 182 tests pass. The 2 failures are the pre-existing account test below and none from this work; the gem, Tier 1 and Tier 2 files re-run at 31/31 after a test fix.
 - **Frozen generators:** V1-V5 fingerprint over 26 boards is identical between `HEAD` and the working tree.
@@ -62,16 +96,16 @@ The Lab pack (T35-T40) opens at procedural Level 200 or after T34.
 - **Known pre-existing failure:** `test_ui_account.gd::test_offline_sign_in_create_and_reset` fails identically on unmodified `HEAD` (no local Firebase config). Not caused by this pass.
 - Tests ran on Godot 4.7.2 (4.7.1 is not installed on this machine).
 
-## Demo video
+### Demo video
 `builds/demo/beamshift_new_features_demo.mp4` — 1:31, 1080×1920 portrait, 30 fps, with in-game sound. A scripted recording of the real game covering every feature above, with captions and tap markers. `builds/` is git-ignored, so the video is not in the repo. Long presses are shown as a filling ring, vibration cannot be shown, and a throwaway save pre-loads a 6-day streak so the streak and achievement moments appear.
 
-## Still to do
+### Still to do
 - **Device testing** (checklist in `TEST_PLAN.md`): long-press feel, haptic strength, glyph legibility at the smallest cell size, daily rollover at local midnight, hint ladder with real rewarded ads, RECORDS scroll and Android back, T35-T40 readability, gem badge legibility and the 0-gem shake.
 - **Owner/console work:** create Play Games achievement ids and fill `AchievementConfig.PLAY_GAMES_IDS` (all empty, so nothing is reported yet).
 - **Optional follow-ups (only when asked):** gem packs as in-app purchases (new consumable products, console setup, Families-policy review), gems from achievements or rewarded ads, a dedicated Undo icon, a generator version that places Tier 3 mechanics (new version + fingerprint check), a daily leaderboard (needs a backend decision).
-- **Push:** committed locally only. `tools/android_plugin_src/google_signin/.gradle/` is untracked build output and is deliberately left out of the commits.
+- **Push:** pushed to `origin/dev_ravi` on 2026-12-14 (with work 1). `tools/android_plugin_src/google_signin/.gradle/` is untracked build output and is deliberately left out of the commits.
 
-## Files touched
+### Files touched
 Tracked files modified across both passes, and these new files:
 - `scripts/gameplay/`: `tap_gesture.gd`, `haptics.gd`, `color_glyph.gd`, `beam_glyph_layer.gd`, `beam_inspect_fx.gd`, `daily_puzzle.gd`, `hint_ghost.gd`
 - `scripts/achievements/`: `achievements.gd`, `achievement_config.gd`, `play_games_achievement_reporter.gd`
