@@ -1,6 +1,36 @@
 # Summary.md — dev_ravi work log (newest first)
 
-## 1. iOS builds on the iOS 27 SDK (IOS_SDK_27) — 2026-12-14
+## 1. iOS plugin download moved to xibbon (fixes a 404) — 2026-12-14
+
+**Branch:** `dev_ravi` · **Commit:** `c066e1b` · **Status:** committed locally, **not pushed**, verified locally only. **Not yet run on CI.**
+
+### Why
+The iOS job's "Install the AuthenticationServices extension" step downloads the pinned GodotApplePlugins build (`bfade13ff8b6027ede438bac637b5bf93057d404`) from `migueldeicaza/GodotApplePlugins`. That project moved to the xibbon organisation, and the old name was re-created on 2026-10-28 with no releases. The old URL now returns 404, and the new one returns 200 (both checked 2026-12-14). The next iOS run would have failed at this step, before exporting anything. No run has failed yet, only because the last Release CD run (2026-10-01) came before the move.
+
+Razion hit the same 404 on its first iOS run after the move (run 41012172818). It fixed the URL in `414c289` and added the checksum and retries in `44725cc`, both on 2026-10-30. Its next run passed through the TestFlight upload. BeamShift now uses the same fix.
+
+### What changed
+| File | Change |
+|---|---|
+| `.github/workflows/release.yml` (iOS job, one step) | Downloads from `xibbon/GodotApplePlugins` (same build, same file name). Checks the zip's SHA-256 (`GAP_SHA256`, 53,720,526 bytes) before unzipping. curl retries 6 times, 5 s apart |
+| `tools/ios_plugin_src/README.md` | Links to the new repo and notes the move |
+
+Unchanged: the plugin build, the folders taken from the zip (`GodotApplePluginsAuthenticationServices`, `GodotApplePluginsRuntime`), the "Verify the AuthenticationServices extension registered" step, and every other job and step.
+
+### Verification
+- The workflow YAML parses.
+- The step's own script (taken from the YAML) ran locally against the real download. It passed the hash check and installed both folders, including `godot_apple_plugins_authentication_services.gdextension`. Windows `unzip` printed `symlink error` for the macOS framework symlinks; the macOS runner handles those normally.
+- With a wrong hash, the step stopped at the checksum line (exit 1) and put nothing in `addons/`.
+- No game code changed, so the test suite was not rerun.
+
+### Still to do
+1. Push `dev_ravi` when wanted (this commit is local only).
+2. On the next Release CD run with `lanes=ios`, confirm the step prints `gap.zip: OK` and the extension registers. This lands together with the iOS 27 SDK checks in entry 2 below.
+
+### Known stale doc line (not changed)
+`tools/ios_plugin_src/README.md` still says the plugin is used for Game Center cloud save. CI stopped installing Game Center in `e8f3e77` (2026-09-30), so only AuthenticationServices is installed today. That line was already stale before this change.
+
+## 2. iOS builds on the iOS 27 SDK (IOS_SDK_27) — 2026-12-14
 
 **Branch:** `dev_ravi` · **Commit:** `3c62414` · **Status:** committed and pushed to `origin/dev_ravi`, verified locally only. **Not yet run on CI.**
 Full rationale: `DECISIONS.md` D120. Playbook: `IOS_SDK_27.md` (BeamShift status in section 11). Pipeline reference: `references/ci-cd.md` section 4.
@@ -30,11 +60,11 @@ Unchanged: the Android job, the release job, the triggers, the minimum iOS versi
 4. Upload to TestFlight, check that no ITMS-90725 email arrives, then install and play (ads, purchase screen, cloud save).
 
 ### Push note
-SSH to GitHub is rejected from this machine's shell (`Permission denied (publickey)`), so the push went over HTTPS with the already-configured `gh` credential helper (`git -c url.https://github.com/.insteadOf=git@github.com: push`). No git config was changed. The push also carries the two earlier local commits (`f786bfd`, `ec818fe`, entry 2 below). `main` was not touched.
+SSH to GitHub is rejected from this machine's shell (`Permission denied (publickey)`), so the push went over HTTPS with the already-configured `gh` credential helper (`git -c url.https://github.com/.insteadOf=git@github.com: push`). No git config was changed. The push also carries the two earlier local commits (`f786bfd`, `ec818fe`, entry 3 below). `main` was not touched.
 
-## 2. Gameplay enhancement pass (Tiers 1-3) + premium Undo (gems) — 2026-11-21
+## 3. Gameplay enhancement pass (Tiers 1-3) + premium Undo (gems) — 2026-11-21
 
-**Branch:** `dev_ravi` · **Date:** 2026-11-21 · **Status:** implemented and committed on `dev_ravi` (`f786bfd`, `ec818fe`), pushed to `origin/dev_ravi` on 2026-12-14 together with work 1, no APK/AAB built, desktop-verified only (Android/iOS device test pending).
+**Branch:** `dev_ravi` · **Date:** 2026-11-21 · **Status:** implemented and committed on `dev_ravi` (`f786bfd`, `ec818fe`), pushed to `origin/dev_ravi` on 2026-12-14 together with work 2, no APK/AAB built, desktop-verified only (Android/iOS device test pending).
 Full rationale: `DECISIONS.md` D118 (Tiers 1-3) and D119 (gems). Standing rules: `CLAUDE.md` → "Gameplay enhancement rules (D118)".
 
 ### What was added
@@ -103,7 +133,7 @@ The Lab pack (T35-T40) opens at procedural Level 200 or after T34.
 - **Device testing** (checklist in `TEST_PLAN.md`): long-press feel, haptic strength, glyph legibility at the smallest cell size, daily rollover at local midnight, hint ladder with real rewarded ads, RECORDS scroll and Android back, T35-T40 readability, gem badge legibility and the 0-gem shake.
 - **Owner/console work:** create Play Games achievement ids and fill `AchievementConfig.PLAY_GAMES_IDS` (all empty, so nothing is reported yet).
 - **Optional follow-ups (only when asked):** gem packs as in-app purchases (new consumable products, console setup, Families-policy review), gems from achievements or rewarded ads, a dedicated Undo icon, a generator version that places Tier 3 mechanics (new version + fingerprint check), a daily leaderboard (needs a backend decision).
-- **Push:** pushed to `origin/dev_ravi` on 2026-12-14 (with work 1). `tools/android_plugin_src/google_signin/.gradle/` is untracked build output and is deliberately left out of the commits.
+- **Push:** pushed to `origin/dev_ravi` on 2026-12-14 (with work 2). `tools/android_plugin_src/google_signin/.gradle/` is untracked build output and is deliberately left out of the commits.
 
 ### Files touched
 Tracked files modified across both passes, and these new files:
